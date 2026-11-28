@@ -1,7 +1,7 @@
 {
   "name": "酒ラベル帳",
   "short_name": "酒ラベル帳",
-  "description": "お酒のラベルを撮影・補正・記録して楽しむアプリ",
+  "description": "日本酒のラベルを撮影・補正・記録して楽しむアプリ",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",

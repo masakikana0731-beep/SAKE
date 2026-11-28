@@ -2,31 +2,61 @@ import * as db from './db.js';
 import * as im from './correct.js';
 import * as cam from './camera.js';
 import * as lookup from './lookup.js';
-import { PREFS, OTHER_ORIGINS, CATEGORIES, TYPES, TEMPS, TASTE_AXES, BADGES } from './data.js';
+import profile from './profile.js';
+import { PREFS, OTHER_ORIGINS, PREF_TILES, shortPref } from './data.js';
+import { detectLabel } from './detect.js';
+import { makeCard } from './card.js';
+import {
+  uid, isoDate, migrate, sortedTastings, latest, avgRating, avgTaste, lastDate, displayName, allTastings,
+} from './model.js';
 
 const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+const AXES = profile.tasteAxes;
+const KEY = (k) => `${profile.id}.${k}`;
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const stars = (n) => '★'.repeat(n || 0) + '☆'.repeat(5 - (n || 0));
-const uid = () => globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
-const today = () => {
-  const d = new Date();
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const stars = (n) => {
+  const r = Math.round(n || 0);
+  return '★'.repeat(r) + '☆'.repeat(5 - r);
+};
+const today = () => isoDate();
+const store = {
+  get(k, fallback = null) {
+    try {
+      const v = localStorage.getItem(KEY(k));
+      return v === null ? fallback : JSON.parse(v);
+    } catch {
+      return fallback;
+    }
+  },
+  set(k, v) {
+    try {
+      localStorage.setItem(KEY(k), JSON.stringify(v));
+    } catch {}
+  },
 };
 
 const state = {
   records: [],
   urls: new Map(),
   draft: null,
-  editId: null,
+  form: { mode: 'new', bottleId: null, tastingId: null },
+  formTags: new Set(),
   detailId: null,
   favOnly: false,
+  prefFilter: '',
+  compareMode: false,
+  compareSel: new Set(),
   formUrl: null,
   detailUrl: null,
+  cardUrl: null,
   lastField: null,
+  reviewYear: new Date().getFullYear(),
 };
+
+const findRec = (id) => state.records.find((r) => r.id === id);
 
 // ---------------------------------------------------------------- UI helpers
 function toast(msg) {
@@ -34,7 +64,7 @@ function toast(msg) {
   t.textContent = msg;
   t.hidden = false;
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => (t.hidden = true), 2600);
+  toast.timer = setTimeout(() => (t.hidden = true), 2800);
 }
 
 function busy(on, msg = '処理中…') {
@@ -59,25 +89,116 @@ function ask(msg, yes = 'OK') {
 
 const nextFrame = () => new Promise((r) => setTimeout(r, 30));
 
+// ---------------------------------------------------------------- 表示設定（文字の大きさ・明るさ）
+function applySettings() {
+  const s = store.get('settings', { fs: 'm', theme: 'auto' });
+  const root = document.documentElement;
+  root.dataset.fs = s.fs;
+  if (s.theme === 'auto') delete root.dataset.theme;
+  else root.dataset.theme = s.theme;
+  const light = s.theme === 'light' || (s.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
+  $('meta[name="theme-color"]').content = light ? '#f5f6fa' : '#12151f';
+  $$('#settings [data-fs]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.fs === s.fs)));
+  $$('#settings [data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === s.theme)));
+}
+$('#settings').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const s = store.get('settings', { fs: 'm', theme: 'auto' });
+  if (b.dataset.fs) s.fs = b.dataset.fs;
+  else if (b.dataset.themeSet) s.theme = b.dataset.themeSet;
+  else return;
+  store.set('settings', s);
+  applySettings();
+});
+matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', applySettings);
+
+// ---------------------------------------------------------------- 年齢確認・はじめての案内
+function installHelp() {
+  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) {
+    return 'すでにアプリとして開いています。このまま使えます。';
+  }
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua)) return 'Safari の下にある共有ボタン（□に↑）を押し、「ホーム画面に追加」を選びます。';
+  if (/Android/.test(ua)) return 'Chrome 右上の「⋮」を押し、「ホーム画面に追加」または「アプリをインストール」を選びます。';
+  return 'スマホのブラウザで開き、メニューから「ホーム画面に追加」を選ぶと、アプリのように使えます。';
+}
+
+const INTRO = [
+  { icon: '📷', title: '撮る', body: 'ラベルを撮影するか、写真を選びます。ラベルの四隅は自動で見つけます。' },
+  { icon: '✨', title: '整える', body: '斜めに写ったラベルをまっすぐに直し、色と明るさを整えます。' },
+  { icon: '📝', title: '記録する', body: '銘柄を選ぶと酒蔵と産地が自動で入ります。急ぐときは「さっと保存」で写真と★だけ残せます。' },
+  { icon: '🔁', title: '何度でも楽しむ', body: '同じお酒を飲み直したら記録を追加。冷やと燗の違いや、飲み比べもできます。' },
+  { icon: '📲', title: 'ホーム画面に追加', body: '' },
+];
+let introIndex = 0;
+
+function showGate() {
+  const age = store.get('age');
+  $('#gate').hidden = false;
+  $('#gate-age').hidden = age === 'ok' || age === 'under';
+  $('#gate-under').hidden = age !== 'under';
+  $('#gate-intro').hidden = true;
+  if (age === 'ok') startIntro();
+}
+function startIntro() {
+  introIndex = 0;
+  $('#gate').hidden = false;
+  $('#gate-age').hidden = true;
+  $('#gate-intro').hidden = false;
+  renderIntro();
+}
+function renderIntro() {
+  const s = INTRO[introIndex];
+  $('#intro-slide').innerHTML = `<p class="big-emoji">${s.icon}</p><h2>${s.title}</h2><p>${esc(s.body || installHelp())}</p>`;
+  $('#intro-dots').innerHTML = INTRO.map((_, i) => `<i class="${i === introIndex ? 'on' : ''}"></i>`).join('');
+  $('#intro-next').textContent = introIndex === INTRO.length - 1 ? 'はじめる' : '次へ';
+}
+function endIntro() {
+  store.set('onboarded', true);
+  $('#gate').hidden = true;
+}
+$('#age-yes').onclick = () => {
+  store.set('age', 'ok');
+  if (store.get('onboarded')) $('#gate').hidden = true;
+  else startIntro();
+};
+$('#age-no').onclick = () => {
+  store.set('age', 'under');
+  $('#gate-age').hidden = true;
+  $('#gate-under').hidden = false;
+};
+$('#intro-next').onclick = () => {
+  if (introIndex < INTRO.length - 1) {
+    introIndex++;
+    renderIntro();
+  } else endIntro();
+};
+$('#intro-skip').onclick = endIntro;
+$('#show-intro').onclick = startIntro;
+
 // ---------------------------------------------------------------- navigation
-const VIEWS = ['list', 'capture', 'crop', 'adjust', 'form', 'detail', 'stats'];
+const VIEWS = ['list', 'capture', 'crop', 'adjust', 'form', 'detail', 'compare', 'stats'];
 const RENDER = {
   list: () => renderList(),
   capture: () => openCamera(),
   crop: () => renderCrop(),
   adjust: () => renderAdjust(),
   detail: () => renderDetail(),
+  compare: () => renderCompare(),
   stats: () => renderStats(),
 };
 
 function go(view, push = true) {
   if ((view === 'crop' || view === 'adjust') && !state.draft?.src) view = 'list';
   if (view === 'adjust' && !state.draft?.warped) view = 'list';
-  if (view === 'form' && !state.draft?.blob && !state.editId) view = 'list';
-  if (view === 'detail' && !state.records.some((r) => r.id === state.detailId)) view = 'list';
+  if (view === 'form' && (state.form.mode === 'new' ? !state.draft?.blob : !findRec(state.form.bottleId))) view = 'list';
+  if (view === 'detail' && !findRec(state.detailId)) view = 'list';
+  if (view === 'compare' && state.compareSel.size < 2) view = 'list';
 
   for (const v of VIEWS) $('#view-' + v).hidden = v !== view;
-  const tab = view === 'stats' ? 'stats' : ['capture', 'crop', 'adjust', 'form'].includes(view) && !state.editId ? 'capture' : 'list';
+  const creating = ['capture', 'crop', 'adjust'].includes(view) || (view === 'form' && state.form.mode === 'new');
+  const tab = view === 'stats' ? 'stats' : creating ? 'capture' : 'list';
   $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.view === tab));
   if (view !== 'capture') cam.stop();
   if (push) history.pushState({ view }, '', '#' + view);
@@ -86,17 +207,16 @@ function go(view, push = true) {
 }
 
 window.addEventListener('popstate', (e) => go(e.state?.view || 'list', false));
-$$('.tab').forEach((b) => (b.onclick = () => {
-  if (b.dataset.view === 'capture') state.editId = null;
-  go(b.dataset.view);
-}));
+$$('.tab').forEach((b) => (b.onclick = () => go(b.dataset.view)));
 
 // ---------------------------------------------------------------- data
 async function reload() {
   for (const u of state.urls.values()) URL.revokeObjectURL(u);
   state.urls.clear();
-  state.records = await db.all();
-  $('#count').textContent = `${state.records.length} 本`;
+  const rows = await db.all();
+  for (const r of rows) if (migrate(r)) await db.put(r);
+  state.records = rows;
+  $('#count').textContent = `${rows.length} ${profile.unit}`;
 }
 
 function thumbUrl(r) {
@@ -108,61 +228,121 @@ function thumbUrl(r) {
   return u;
 }
 
-const earnedBadges = (rs) => BADGES.filter((b) => b.test(rs)).map((b) => b.name);
+function badgeContext(records) {
+  return {
+    bottles: records,
+    tastings: allTastings(records),
+    prefs: new Set(records.map((r) => r.pref).filter((p) => PREFS.includes(p))),
+  };
+}
+const earnedBadges = (records) => {
+  const ctx = badgeContext(records);
+  return profile.badges.filter((b) => b.test(ctx)).map((b) => b.name);
+};
+const allTags = () => [...new Set(state.records.flatMap((r) => r.tags || []))];
 
 // ---------------------------------------------------------------- list
+function renderTagFilter() {
+  const sel = $('#filter-tag');
+  const cur = sel.value;
+  const quickN = state.records.filter((r) => r.quick).length;
+  sel.innerHTML = '<option value="">すべて</option>' +
+    (quickN ? `<option value="__quick">詳細未入力（${quickN}）</option>` : '') +
+    allTags().map((t) => `<option value="${esc(t)}">#${esc(t)}</option>`).join('');
+  sel.value = [...sel.options].some((o) => o.value === cur) ? cur : '';
+}
+
 function renderList() {
+  renderTagFilter();
   const q = $('#q').value.trim().toLowerCase();
-  const cat = $('#filter-cat').value;
+  const tag = $('#filter-tag').value;
   const sort = $('#sort').value;
   let list = state.records.filter((r) =>
-    (!cat || r.category === cat) &&
+    (!tag || (tag === '__quick' ? r.quick : (r.tags || []).includes(tag))) &&
     (!state.favOnly || r.fav) &&
-    (!q || [r.name, r.brewery, r.type, r.pref, r.rice, r.notes, r.place, r.pairing].join(' ').toLowerCase().includes(q)));
+    (!state.prefFilter || r.pref === state.prefFilter) &&
+    (!q || [r.name, r.brewery, r.type, r.pref, r.rice, ...(r.tags || []),
+      ...(r.tastings || []).flatMap((t) => [t.notes, t.place, t.pairing])].join(' ').toLowerCase().includes(q)));
 
-  const byDate = (r) => r.date || new Date(r.createdAt).toISOString().slice(0, 10);
   const cmp = {
-    new: (a, b) => byDate(b).localeCompare(byDate(a)) || b.createdAt - a.createdAt,
-    old: (a, b) => byDate(a).localeCompare(byDate(b)) || a.createdAt - b.createdAt,
-    rating: (a, b) => (b.rating || 0) - (a.rating || 0) || b.createdAt - a.createdAt,
-    name: (a, b) => a.name.localeCompare(b.name, 'ja'),
+    new: (a, b) => lastDate(b).localeCompare(lastDate(a)) || b.createdAt - a.createdAt,
+    old: (a, b) => lastDate(a).localeCompare(lastDate(b)) || a.createdAt - b.createdAt,
+    rating: (a, b) => avgRating(b) - avgRating(a) || b.createdAt - a.createdAt,
+    count: (a, b) => (b.tastings?.length || 0) - (a.tastings?.length || 0) || b.createdAt - a.createdAt,
+    name: (a, b) => displayName(a).localeCompare(displayName(b), 'ja'),
   }[sort];
   list = list.sort(cmp);
 
-  $('#grid').innerHTML = list.map((r) => `
-    <button class="card" data-id="${esc(r.id)}">
+  const note = $('#list-filter-note');
+  note.hidden = !state.prefFilter;
+  note.innerHTML = state.prefFilter ? `産地：${esc(state.prefFilter)} で絞り込み中 <button type="button" class="link" id="clear-pref">解除</button>` : '';
+  $('#clear-pref')?.addEventListener('click', () => {
+    state.prefFilter = '';
+    renderList();
+  });
+
+  $('#grid').classList.toggle('selecting', state.compareMode);
+  $('#grid').innerHTML = list.map((r) => {
+    const n = r.tastings?.length || 0;
+    const sel = state.compareSel.has(r.id);
+    return `
+    <button class="card${sel ? ' selected' : ''}" data-id="${esc(r.id)}" ${state.compareMode ? `aria-pressed="${sel}"` : ''}>
       <img src="${thumbUrl(r)}" alt="" loading="lazy">
       ${r.fav ? '<span class="fav">♥</span>' : ''}
+      ${state.compareMode ? `<span class="pick">${sel ? '✓' : ''}</span>` : ''}
       <span class="card-body">
-        <b>${esc(r.name)}</b>
-        <span class="stars">${stars(r.rating)}</span>
-        <small>${esc([r.pref, r.type || r.category].filter(Boolean).join(' · '))}</small>
+        <b>${esc(displayName(r))}</b>
+        <span class="stars">${stars(avgRating(r))}${n > 1 ? `<em>×${n}</em>` : ''}</span>
+        <small>${r.quick ? '<i class="todo">詳細未入力</i>' : esc([r.pref, r.type].filter(Boolean).join(' · '))}</small>
       </span>
-    </button>`).join('');
+    </button>`;
+  }).join('');
 
   const empty = $('#empty');
   empty.hidden = list.length > 0;
-  if (!list.length && state.records.length) {
-    empty.innerHTML = '<p class="big-emoji">🔍</p><p>条件に合うお酒がありません。</p>';
-  } else if (!state.records.length) {
-    empty.innerHTML = '<p class="big-emoji">🍶</p><p>まだ記録がありません。<br>下の <b>＋撮影</b> からラベルを撮ってみましょう。</p>';
-  }
+  empty.innerHTML = state.records.length
+    ? '<p class="big-emoji">🔍</p><p>条件に合うお酒がありません。</p>'
+    : '<p class="big-emoji">🍶</p><p>まだ記録がありません。<br>下の <b>＋撮影</b> からラベルを撮ってみましょう。</p>';
+  updateCompareBar();
+}
+
+function updateCompareBar() {
+  const bar = $('#compare-bar');
+  bar.hidden = !state.compareMode;
+  const n = state.compareSel.size;
+  $('#compare-count').textContent = n ? `${n}本を選択中（2〜4本）` : '比べるお酒を2〜4本選んでください';
+  $('#compare-go').disabled = n < 2;
 }
 
 $('#grid').onclick = (e) => {
   const card = e.target.closest('.card');
   if (!card) return;
-  state.detailId = card.dataset.id;
+  const id = card.dataset.id;
+  if (state.compareMode) {
+    if (state.compareSel.has(id)) state.compareSel.delete(id);
+    else if (state.compareSel.size < 4) state.compareSel.add(id);
+    else toast('比べられるのは4本までです');
+    renderList();
+    return;
+  }
+  state.detailId = id;
   go('detail');
 };
 $('#q').oninput = renderList;
-$('#filter-cat').onchange = renderList;
+$('#filter-tag').onchange = renderList;
 $('#sort').onchange = renderList;
 $('#fav-only').onclick = (e) => {
   state.favOnly = !state.favOnly;
   e.currentTarget.setAttribute('aria-pressed', state.favOnly);
   renderList();
 };
+$('#compare-mode').onclick = (e) => {
+  state.compareMode = !state.compareMode;
+  if (!state.compareMode) state.compareSel.clear();
+  e.currentTarget.setAttribute('aria-pressed', state.compareMode);
+  renderList();
+};
+$('#compare-go').onclick = () => go('compare');
 
 // ---------------------------------------------------------------- camera
 async function openCamera() {
@@ -189,6 +369,7 @@ async function openCamera() {
 }
 
 // カメラもファイル選択も使えない環境でも一連の流れを試せるよう、斜めに写ったラベル風の画像を描く
+const SAMPLE_MATRIX = [0.92, 0.06, -0.05, 0.95, 220, 180];
 function sampleImage() {
   const c = im.canvasOf(1200, 1600);
   const ctx = c.getContext('2d');
@@ -198,7 +379,7 @@ function sampleImage() {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 1200, 1600);
   ctx.save();
-  ctx.setTransform(0.92, 0.06, -0.05, 0.95, 220, 180);
+  ctx.setTransform(...SAMPLE_MATRIX);
   ctx.fillStyle = '#e9dfc6';
   ctx.fillRect(0, 0, 760, 1120);
   ctx.strokeStyle = '#b8892f';
@@ -221,13 +402,14 @@ function sampleImage() {
 }
 $('#sample-btn').onclick = () => {
   const d = startDraft(sampleImage(), 0.06);
-  // サンプルではラベルの位置が分かっているので四隅を合わせておく
-  const m = new DOMMatrix([0.92, 0.06, -0.05, 0.95, 220, 180]);
-  d.quad = [[0, 0], [760, 0], [760, 1120], [0, 1120]].map(([x, y]) => {
-    const p = m.transformPoint({ x, y });
-    return [p.x, p.y];
-  });
-  drawQuad();
+  if (!d.autoFound) {
+    const m = new DOMMatrix(SAMPLE_MATRIX);
+    d.quad = [[0, 0], [760, 0], [760, 1120], [0, 1120]].map(([x, y]) => {
+      const p = m.transformPoint({ x, y });
+      return [p.x, p.y];
+    });
+    drawQuad();
+  }
 };
 
 $('#shutter').onclick = () => {
@@ -256,9 +438,23 @@ function defaultQuad(w, h, i) {
   return [[w * i, h * i], [w * (1 - i), h * i], [w * (1 - i), h * (1 - i)], [w * i, h * (1 - i)]];
 }
 
+function autoQuad(src) {
+  try {
+    return detectLabel(src);
+  } catch (err) {
+    console.warn(err);
+    return null;
+  }
+}
+
 function startDraft(src, inset) {
-  state.editId = null;
-  state.draft = { src, inset, quad: defaultQuad(src.width, src.height, inset), rot: 0, warped: null, blob: null, thumb: null };
+  state.form = { mode: 'new', bottleId: null, tastingId: null };
+  const found = autoQuad(src);
+  state.draft = {
+    src, inset, rot: 0, warped: null, blob: null, thumb: null,
+    quad: found || defaultQuad(src.width, src.height, inset),
+    autoFound: !!found,
+  };
   $('#adj-auto').checked = true;
   $('#adj-sharp').checked = false;
   $('#adj-bright').value = 0;
@@ -273,12 +469,15 @@ const cropSvg = $('#crop-svg');
 let dragIndex = -1;
 
 function renderCrop() {
-  const { src } = state.draft;
+  const { src, autoFound } = state.draft;
   const c = $('#crop-canvas');
   c.width = src.width;
   c.height = src.height;
   c.getContext('2d').drawImage(src, 0, 0);
   cropSvg.setAttribute('viewBox', `0 0 ${src.width} ${src.height}`);
+  $('#crop-hint').textContent = autoFound
+    ? '✨ ラベルを自動で見つけました。ずれていたら丸い点をドラッグして直してください。'
+    : 'ラベルを自動で見つけられませんでした。丸い点をドラッグして、ラベルの角に合わせてください。';
   drawQuad();
 }
 
@@ -348,10 +547,16 @@ const endDrag = () => {
 cropSvg.addEventListener('pointerup', endDrag);
 cropSvg.addEventListener('pointercancel', endDrag);
 
-$('#crop-reset').onclick = () => {
+$('#crop-auto').onclick = () => {
   const d = state.draft;
-  d.quad = defaultQuad(d.src.width, d.src.height, d.inset);
-  drawQuad();
+  const found = autoQuad(d.src);
+  if (!found) {
+    toast('自動で見つけられませんでした。点を動かして合わせてください');
+    return;
+  }
+  d.quad = found;
+  d.autoFound = true;
+  renderCrop();
 };
 $('#crop-full').onclick = () => {
   const d = state.draft;
@@ -428,8 +633,7 @@ $('#adj-next').onclick = async () => {
     const full = processImage(im.rotate(d.warped, d.rot), adjOpts());
     d.blob = await im.toBlob(full, 'image/jpeg', 0.9);
     d.thumb = await im.toBlob(im.scaleDown(full, 480), 'image/jpeg', 0.82);
-    fillForm(null);
-    go('form');
+    openForm('new');
   } finally {
     busy(false);
   }
@@ -437,28 +641,62 @@ $('#adj-next').onclick = async () => {
 
 // ---------------------------------------------------------------- form
 function buildForm() {
-  $('#filter-cat').insertAdjacentHTML('beforeend', CATEGORIES.map((c) => `<option>${c}</option>`).join(''));
-  $('#f-category').innerHTML = CATEGORIES.map((c) => `<option>${c}</option>`).join('');
-  $('#brand-list').innerHTML = lookup.brandNames().map((n) => `<option value="${n}">`).join('');
-  $('#type-list').innerHTML = TYPES.map((t) => `<option value="${t}">`).join('');
+  $('#brand-list').innerHTML = lookup.brandNames().map((n) => `<option value="${esc(n)}">`).join('');
+  $('#type-list').innerHTML = profile.types.map((t) => `<option value="${t}">`).join('');
+  $('#rice-list').innerHTML = profile.rices.map((t) => `<option value="${t}">`).join('');
   $('#f-pref').innerHTML = '<option value="">—</option>' +
     [...PREFS, ...OTHER_ORIGINS].map((p) => `<option>${p}</option>`).join('');
   $('#rating').innerHTML = [1, 2, 3, 4, 5].map((v) => `<button type="button" data-v="${v}" aria-label="${v}つ星">★</button>`).join('');
-  $('#temps').innerHTML = TEMPS.map((t) => `<label class="chip"><input type="checkbox" value="${t}">${t}</label>`).join('');
-  $('#taste').innerHTML = TASTE_AXES.map((a) => `
+  $('#temps').innerHTML = profile.temps.map((t) => `<label class="chip"><input type="checkbox" value="${t}">${t}</label>`).join('');
+  $('#taste').innerHTML = AXES.map((a) => `
     <label class="slider">${a.label}<input type="range" min="0" max="5" step="1" value="3" data-key="${a.key}"><output>3</output></label>`).join('');
 
   $('#rating').onclick = (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     const v = +b.dataset.v;
-    setRating($('#rating').dataset.value == v ? 0 : v);
+    setRating(+$('#rating').dataset.value === v ? 0 : v);
   };
   $('#taste').oninput = (e) => {
     if (e.target.type === 'range') e.target.nextElementSibling.textContent = e.target.value;
   };
+  $('#f-taste-on').onchange = syncTasteOn;
   $$('#f-name, #f-brewery, #f-type, #f-rice, #f-place, #f-pairing, #f-notes')
     .forEach((el) => el.addEventListener('focus', () => (state.lastField = el)));
+
+  $('#tag-chips').onclick = (e) => {
+    const chip = e.target.closest('[data-tag]');
+    if (!chip) return;
+    const t = chip.dataset.tag;
+    if (state.formTags.has(t)) state.formTags.delete(t);
+    else state.formTags.add(t);
+    renderTagChips();
+  };
+  $('#f-tag-new').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    addTypedTags();
+  });
+  $('#f-tag-new').addEventListener('blur', addTypedTags);
+}
+
+function addTypedTags() {
+  const input = $('#f-tag-new');
+  for (const t of input.value.split(/[,、\s#]+/).map((s) => s.trim()).filter(Boolean)) state.formTags.add(t.slice(0, 20));
+  input.value = '';
+  renderTagChips();
+}
+
+function renderTagChips() {
+  const tags = [...new Set([...profile.tagPresets, ...allTags(), ...state.formTags])];
+  $('#tag-chips').innerHTML = tags.map((t) =>
+    `<button type="button" class="chip" data-tag="${esc(t)}" aria-pressed="${state.formTags.has(t)}">#${esc(t)}</button>`).join('');
+}
+
+function syncTasteOn() {
+  const on = $('#f-taste-on').checked;
+  $$('#taste input').forEach((i) => (i.disabled = !on));
+  $('#taste').classList.toggle('off', !on);
 }
 
 function setRating(v) {
@@ -466,84 +704,124 @@ function setRating(v) {
   $$('#rating button').forEach((b) => b.classList.toggle('on', +b.dataset.v <= v));
 }
 
-function fillForm(rec) {
-  const r = rec || {};
-  $('#form').reset();
-  $('#form-title').textContent = rec ? '記録を編集' : '③ 記録する';
-  if (state.formUrl) URL.revokeObjectURL(state.formUrl);
-  state.formUrl = URL.createObjectURL(rec ? rec.image : state.draft.blob);
-  $('#form-img').src = state.formUrl;
+/** mode: 'new'（写真から新規）| 'bottle'（お酒の情報を編集）| 'tasting'（飲んだ記録の追加・編集） */
+function openForm(mode, bottleId = null, tastingId = null) {
+  state.form = { mode, bottleId, tastingId };
+  const r = bottleId ? findRec(bottleId) : {};
+  const t = tastingId ? (r.tastings || []).find((x) => x.id === tastingId) : null;
 
-  $('#f-name').value = r.name || '';
-  $('#f-brewery').value = r.brewery || '';
-  $('#f-category').value = r.category || '日本酒';
-  $('#f-type').value = r.type || '';
-  $('#f-pref').value = r.pref || '';
-  $('#f-rice').value = r.rice || '';
-  $('#f-polish').value = r.polish ?? '';
-  $('#f-abv').value = r.abv ?? '';
-  $('#f-price').value = r.price ?? '';
-  $('#f-date').value = r.date || today();
-  $('#f-place').value = r.place || '';
-  $('#f-pairing').value = r.pairing || '';
-  $('#f-notes').value = r.notes || '';
-  $('#f-fav').checked = !!r.fav;
-  setRating(r.rating || 0);
-  $$('#temps input').forEach((i) => (i.checked = (r.temps || []).includes(i.value)));
-  $$('#taste input').forEach((i) => {
-    i.value = r.taste?.[i.dataset.key] ?? 3;
-    i.nextElementSibling.textContent = i.value;
-  });
-  $('#ocr-out').innerHTML = '';
-  $('#ocr-status').textContent = '';
-  $('#wiki-out').innerHTML = '';
-  setAssist('');
-  delete $('#f-category').dataset.touched;
-  $$('#form .autofilled').forEach((el) => el.classList.remove('autofilled'));
-  updateAssistLinks();
+  $('#form').reset();
+  $('#bottle-fields').hidden = mode === 'tasting';
+  $('#tasting-fields').hidden = mode === 'bottle';
+  $('#form-quick').hidden = mode !== 'new';
+  $('#tasting-head').hidden = mode === 'tasting';
+  $('#form-title').textContent = {
+    new: '③ 記録する',
+    bottle: 'お酒の情報を編集',
+    tasting: tastingId ? '飲んだ記録を編集' : `「${displayName(r)}」を飲み直す`,
+  }[mode];
+
+  if (mode !== 'tasting') {
+    if (state.formUrl) URL.revokeObjectURL(state.formUrl);
+    state.formUrl = URL.createObjectURL(mode === 'new' ? state.draft.blob : r.image);
+    $('#form-img').src = state.formUrl;
+    $('#f-name').value = r.name || '';
+    $('#f-brewery').value = r.brewery || '';
+    $('#f-type').value = r.type || '';
+    $('#f-pref').value = r.pref || '';
+    $('#f-rice').value = r.rice || '';
+    $('#f-polish').value = r.polish ?? '';
+    $('#f-abv').value = r.abv ?? '';
+    $('#f-price').value = r.price ?? '';
+    $('#f-fav').checked = !!r.fav;
+    state.formTags = new Set(r.tags || []);
+    renderTagChips();
+    $('#ocr-out').innerHTML = '';
+    $('#ocr-status').textContent = '';
+    $('#wiki-out').innerHTML = '';
+    setAssist('');
+    $$('#form .autofilled').forEach((el) => el.classList.remove('autofilled'));
+    updateAssistLinks();
+  }
+
+  if (mode !== 'bottle') {
+    // 飲み直しは前回の飲み方・味わいを初期値にすると入力が楽
+    const base = t || (mode === 'tasting' ? latest(r) : null);
+    $('#f-date').value = t?.date || today();
+    $('#f-place').value = t?.place || '';
+    $('#f-pairing').value = t?.pairing || '';
+    $('#f-notes').value = t?.notes || '';
+    setRating(t?.rating || 0);
+    $$('#temps input').forEach((i) => (i.checked = (t?.temps || []).includes(i.value)));
+    $('#f-taste-on').checked = t ? !!t.taste : true;
+    $$('#taste input').forEach((i) => {
+      i.value = base?.taste?.[i.dataset.key] ?? 3;
+      i.nextElementSibling.textContent = i.value;
+    });
+    syncTasteOn();
+  }
   state.lastField = $('#f-name');
+  go('form');
 }
 
 const num = (s) => (s.value === '' ? null : +s.value);
 
-function readForm() {
+function readBottle() {
+  addTypedTags();
   return {
     name: $('#f-name').value.trim(),
     brewery: $('#f-brewery').value.trim(),
-    category: $('#f-category').value,
     type: $('#f-type').value.trim(),
     pref: $('#f-pref').value,
     rice: $('#f-rice').value.trim(),
     polish: num($('#f-polish')),
     abv: num($('#f-abv')),
     price: num($('#f-price')),
-    date: $('#f-date').value,
-    place: $('#f-place').value.trim(),
-    pairing: $('#f-pairing').value.trim(),
-    notes: $('#f-notes').value.trim(),
     fav: $('#f-fav').checked,
-    rating: +($('#rating').dataset.value || 0),
-    temps: $$('#temps input:checked').map((i) => i.value),
-    taste: Object.fromEntries($$('#taste input').map((i) => [i.dataset.key, +i.value])),
+    tags: [...state.formTags],
   };
 }
 
-$('#form').onsubmit = async (e) => {
-  e.preventDefault();
-  const v = readForm();
-  if (!v.name) {
-    toast('銘柄を入力してください');
-    $('#f-name').focus();
-    return;
-  }
-  const before = earnedBadges(state.records);
+function readTasting() {
+  return {
+    date: $('#f-date').value || today(),
+    place: $('#f-place').value.trim(),
+    pairing: $('#f-pairing').value.trim(),
+    notes: $('#f-notes').value.trim(),
+    rating: +($('#rating').dataset.value || 0),
+    temps: $$('#temps input:checked').map((i) => i.value),
+    taste: $('#f-taste-on').checked ? Object.fromEntries($$('#taste input').map((i) => [i.dataset.key, +i.value])) : null,
+  };
+}
+
+async function saveForm(quick) {
+  const { mode, bottleId, tastingId } = state.form;
+  const now = Date.now();
   let rec;
-  if (state.editId) {
-    const old = await db.get(state.editId);
-    rec = { ...old, ...v, updatedAt: Date.now() };
+  if (mode === 'new') {
+    const b = readBottle();
+    if (!quick && !b.name) {
+      toast('銘柄を入力してください（急ぐときは「さっと保存」）');
+      $('#f-name').focus();
+      return;
+    }
+    rec = {
+      id: uid(), createdAt: now, updatedAt: now, image: state.draft.blob, thumb: state.draft.thumb,
+      ...b, quick: !b.name, tastings: [{ id: uid(), createdAt: now, ...readTasting() }],
+    };
+  } else if (mode === 'bottle') {
+    const b = readBottle();
+    rec = { ...findRec(bottleId), ...b, quick: !b.name, updatedAt: now };
   } else {
-    rec = { id: uid(), createdAt: Date.now(), updatedAt: Date.now(), image: state.draft.blob, thumb: state.draft.thumb, ...v };
+    const old = findRec(bottleId);
+    const t = readTasting();
+    const tastings = tastingId
+      ? old.tastings.map((x) => (x.id === tastingId ? { ...x, ...t } : x))
+      : [...old.tastings, { id: uid(), createdAt: now, ...t }];
+    rec = { ...old, tastings, updatedAt: now };
   }
+
+  const before = earnedBadges(state.records);
   try {
     await db.put(rec);
   } catch (err) {
@@ -551,21 +829,24 @@ $('#form').onsubmit = async (e) => {
     toast('保存に失敗しました（空き容量を確認してください）');
     return;
   }
-  const wasEdit = !!state.editId;
+  lookup.learn(rec);
   state.draft = null;
-  state.editId = null;
   await reload();
   const gained = earnedBadges(state.records).filter((b) => !before.includes(b));
-  toast(gained.length ? `🏅 バッジ獲得：${gained.join('、')}` : wasEdit ? '更新しました' : '🍶 記録しました！');
+  const done = { new: quick ? '⚡ さっと保存しました。詳細は後から入力できます' : '🍶 記録しました！', bottle: '更新しました', tasting: tastingId ? '更新しました' : '🔁 飲み直しを記録しました' }[mode];
+  toast(gained.length ? `🏅 バッジ獲得：${gained.join('、')}` : done);
   state.detailId = rec.id;
+  state.form = { mode: 'new', bottleId: null, tastingId: null };
   history.replaceState({ view: 'list' }, '', '#list');
   go('detail');
-};
+}
 
-$('#form-cancel').onclick = () => {
-  state.editId = null;
-  history.back();
+$('#form').onsubmit = (e) => {
+  e.preventDefault();
+  saveForm(false);
 };
+$('#form-quick').onclick = () => saveForm(true);
+$('#form-cancel').onclick = () => history.back();
 
 // ---------------------------------------------------------------- OCR（任意・ネット接続時のみ）
 function loadScript(src) {
@@ -573,36 +854,61 @@ function loadScript(src) {
     const s = document.createElement('script');
     s.src = src;
     s.onload = resolve;
-    s.onerror = () => reject(new Error('OCRライブラリを読み込めません（オフライン？）'));
+    s.onerror = () => reject(new Error('文字読み取りの部品を読み込めません（オフライン、または通信が制限された環境です）'));
     document.head.appendChild(s);
   });
+}
+
+/** 読み取り前の下ごしらえ：白黒化・コントラスト調整・小さい画像の拡大 */
+async function prepareForOcr(blob) {
+  const src = await im.blobToCanvas(blob, 2000);
+  const scale = Math.max(1, 1400 / Math.max(src.width, src.height));
+  const c = im.canvasOf(Math.round(src.width * scale), Math.round(src.height * scale));
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, 0, 0, c.width, c.height);
+  im.adjust(c, 0, 0, -100);
+  im.autoLevels(c);
+  im.adjust(c, 0, 25, 0);
+  return c;
+}
+
+async function readLabelText(blob, onStatus) {
+  if (!window.Tesseract) await loadScript(TESSERACT_URL);
+  const image = await prepareForOcr(blob);
+  // 縦書きと横書きの両方で読み、銘柄や項目がより多く見つかった方を使う
+  let best = null;
+  for (const [lang, label] of [['jpn_vert', '縦書き'], ['jpn', '横書き']]) {
+    onStatus(`${label}で読み取りの準備中…（初回は辞書のダウンロードに時間がかかります）`);
+    const worker = await window.Tesseract.createWorker(lang, 1, {
+      logger: (m) => {
+        if (m.status === 'recognizing text') onStatus(`${label}で読み取り中… ${Math.round(m.progress * 100)}%`);
+      },
+    });
+    const { data } = await worker.recognize(image);
+    await worker.terminate();
+    const score = lookup.textScore(data.text) * 10 + (data.confidence || 0);
+    if (!best || score > best.score) best = { text: data.text, score, label };
+  }
+  return best;
 }
 
 $('#ocr-btn').onclick = async () => {
   const status = $('#ocr-status');
   const btn = $('#ocr-btn');
-  const source = state.editId ? state.records.find((r) => r.id === state.editId)?.image : state.draft?.blob;
+  const source = state.form.mode === 'new' ? state.draft?.blob : findRec(state.form.bottleId)?.image;
   if (!source) return;
   btn.disabled = true;
   try {
-    status.textContent = 'OCRを準備中…（初回は辞書のダウンロードに時間がかかります）';
-    if (!window.Tesseract) await loadScript(TESSERACT_URL);
-    const langs = $('#ocr-vert').checked ? 'jpn_vert+jpn' : 'jpn+eng';
-    const worker = await window.Tesseract.createWorker(langs, 1, {
-      logger: (m) => {
-        if (m.status === 'recognizing text') status.textContent = `読み取り中… ${Math.round(m.progress * 100)}%`;
-      },
-    });
-    const { data } = await worker.recognize(source);
-    await worker.terminate();
-    const lines = [...new Set(data.text.split(/\n+/).map((s) => s.replace(/\s+/g, '')).filter((s) => s.length >= 2))];
+    const best = await readLabelText(source, (msg) => (status.textContent = msg));
+    const lines = [...new Set(best.text.split(/\n+/).map((s) => s.replace(/\s+/g, '')).filter((s) => s.length >= 2))];
     $('#ocr-out').innerHTML = lines.map((l) => `<button type="button" class="chip">${esc(l)}</button>`).join('');
-    const brand = lookup.findBrandInText(data.text);
-    const filled = applyFields({ ...(brand || {}), ...lookup.parseLabelText(data.text) });
-    status.textContent = (filled.length ? `✅ ラベルから入力：${filled.join('・')}。` : '') + (lines.length
-      ? '候補をタップすると、最後に選んだ入力欄（初期は銘柄）に入ります。'
-      : '文字を検出できませんでした。手入力してください。');
-    if (brand || filled.includes('銘柄')) updateAssistLinks();
+    const brand = lookup.findBrandInText(best.text);
+    const filled = applyFields({ ...(brand || {}), ...lookup.parseLabelText(best.text) });
+    status.textContent = `${best.label}として読み取りました。` +
+      (filled.length ? `✅ ラベルから入力：${filled.join('・')}。` : '') +
+      (lines.length ? '候補をタップすると、最後に選んだ入力欄（初期は銘柄）に入ります。' : '文字を検出できませんでした。手入力してください。');
+    updateAssistLinks();
   } catch (err) {
     console.warn(err);
     status.textContent = err.message || '読み取りに失敗しました';
@@ -620,9 +926,8 @@ $('#ocr-out').onclick = (e) => {
 
 // ---------------------------------------------------------------- 自動入力（AIなし：辞書・ルール解析・Wikipedia）
 const FIELD_MAP = {
-  name: ['#f-name', '銘柄'], brewery: ['#f-brewery', '酒蔵'], category: ['#f-category', 'カテゴリ'],
-  type: ['#f-type', '種類'], pref: ['#f-pref', '産地'], rice: ['#f-rice', '原料米'],
-  polish: ['#f-polish', '精米歩合'], abv: ['#f-abv', '度数'],
+  name: ['#f-name', '銘柄'], brewery: ['#f-brewery', '酒蔵'], type: ['#f-type', '種類'], pref: ['#f-pref', '産地'],
+  rice: ['#f-rice', '原料米'], polish: ['#f-polish', '精米歩合'], abv: ['#f-abv', '度数'],
 };
 
 /** 空いている欄だけを埋め、埋めた項目名を返す（ユーザーの入力は上書きしない） */
@@ -632,8 +937,7 @@ function applyFields(data) {
     const v = data[key];
     if (v === undefined || v === null || v === '') continue;
     const el = $(sel);
-    const empty = key === 'category' ? !el.dataset.touched && el.value !== String(v) : el.value === '';
-    if (!empty) continue;
+    if (el.value !== '') continue;
     el.value = v;
     if (el.value !== String(v)) continue; // 選択肢にない値
     el.classList.add('autofilled');
@@ -658,12 +962,12 @@ $('#f-name').addEventListener('input', updateAssistLinks);
 $('#f-name').addEventListener('change', () => {
   const brand = lookup.findBrand($('#f-name').value);
   if (!brand) return;
-  const filled = applyFields({ brewery: brand.brewery, pref: brand.pref, category: brand.category, type: brand.type });
+  const filled = applyFields({ brewery: brand.brewery, pref: brand.pref, type: brand.type });
+  const from = brand.source === 'mine' ? '📒 あなたの記録から' : '📖 内蔵辞書から';
   setAssist(filled.length
-    ? `📖 内蔵辞書から入力：${filled.join('・')}（参考データです。違っていたら直してください）`
-    : `📖 内蔵辞書：${brand.name}（${brand.brewery}・${brand.pref}）`);
+    ? `${from}入力：${filled.join('・')}${brand.source === 'mine' ? '' : '（参考データです。違っていたら直してください）'}`
+    : `${from}：${brand.name}（${[brand.brewery, brand.pref].filter(Boolean).join('・')}）`);
 });
-$('#f-category').addEventListener('change', (e) => (e.target.dataset.touched = '1'));
 $('#form').addEventListener('input', (e) => e.target.classList?.remove('autofilled'));
 
 $('#wiki-btn').onclick = async () => {
@@ -675,7 +979,7 @@ $('#wiki-btn').onclick = async () => {
   setAssist('🌐 Wikipedia を検索中…');
   out.innerHTML = '';
   try {
-    const page = await lookup.searchWikipedia(name, $('#f-category').value);
+    const page = await lookup.searchWikipedia(name);
     if (!page) {
       setAssist('見つかりませんでした。「Googleで検索」も試してください。');
       return;
@@ -705,71 +1009,111 @@ $('#wiki-btn').onclick = async () => {
   }
 };
 
-// ---------------------------------------------------------------- detail
-function radar(taste = {}, size = 260, cls = '') {
-  const n = TASTE_AXES.length, cx = size / 2, cy = size / 2, R = size / 2 - 36;
+// ---------------------------------------------------------------- 味わいチャート
+const SERIES = ['var(--accent)', 'var(--s2)', 'var(--s3)', 'var(--s4)'];
+
+function radar(series, size = 260, cls = '') {
+  const n = AXES.length, cx = size / 2, cy = size / 2, R = size / 2 - 36;
   const pt = (i, v) => {
     const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
     return [cx + Math.cos(a) * (R * v) / 5, cy + Math.sin(a) * (R * v) / 5];
   };
   const poly = (vals) => vals.map((v, i) => pt(i, v).map((x) => x.toFixed(1)).join(',')).join(' ');
   const rings = [1, 2, 3, 4, 5].map((v) => `<polygon class="ring" points="${poly(Array(n).fill(v))}"/>`).join('');
-  const axes = TASTE_AXES.map((_, i) => {
+  const axes = AXES.map((_, i) => {
     const [x, y] = pt(i, 5);
     return `<line class="axis" x1="${cx}" y1="${cy}" x2="${x}" y2="${y}"/>`;
   }).join('');
-  const labels = TASTE_AXES.map((a, i) => {
+  const labels = AXES.map((a, i) => {
     const [x, y] = pt(i, 6.3);
     return `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${a.label}</text>`;
   }).join('');
-  const vals = TASTE_AXES.map((a) => taste[a.key] ?? 0);
+  const shapes = series.map((taste, k) => {
+    const vals = AXES.map((a) => taste?.[a.key] ?? 0);
+    const color = SERIES[k % SERIES.length];
+    return `<polygon class="data" points="${poly(vals)}" style="stroke:${color};fill:${color}"/>`;
+  }).join('');
   return `<svg viewBox="0 0 ${size} ${size}" class="radar ${cls}" role="img" aria-label="味わいチャート">
-    ${rings}${axes}<polygon class="data" points="${poly(vals)}"/>${labels}</svg>`;
+    ${rings}${axes}${shapes}${labels}</svg>`;
 }
 
+// ---------------------------------------------------------------- detail
 function renderDetail() {
-  const r = state.records.find((x) => x.id === state.detailId);
+  const r = findRec(state.detailId);
   if (state.detailUrl) URL.revokeObjectURL(state.detailUrl);
   state.detailUrl = URL.createObjectURL(r.image);
+  const tastings = sortedTastings(r);
+  const last = tastings[0];
+  const avg = avgRating(r);
   const spec = [
-    ['カテゴリ', r.category], ['種類', r.type], ['産地', r.pref], ['原料米', r.rice],
+    ['種類', r.type], ['産地', r.pref], ['原料米', r.rice],
     ['精米歩合', r.polish != null ? r.polish + '%' : ''], ['度数', r.abv != null ? r.abv + '%' : ''],
-    ['価格', r.price != null ? r.price.toLocaleString() + '円' : ''], ['飲んだ日', r.date], ['場所', r.place],
-    ['飲み方', (r.temps || []).join('、')], ['料理', r.pairing],
+    ['価格', r.price != null ? r.price.toLocaleString() + '円' : ''],
   ].filter(([, v]) => v);
+
   $('#detail').innerHTML = `
-    <img class="detail-img" src="${state.detailUrl}" alt="${esc(r.name)}のラベル">
+    <img class="detail-img" src="${state.detailUrl}" alt="${esc(displayName(r))}のラベル">
     <div class="detail-head">
-      <h2>${esc(r.name)}</h2>
-      <p class="muted">${esc(r.brewery)}</p>
-      <div class="stars big">${stars(r.rating)}</div>
+      <h2>${esc(displayName(r))}${r.fav ? ' <span class="fav-inline">♥</span>' : ''}</h2>
+      <p class="muted">${esc([r.brewery, r.pref].filter(Boolean).join('・'))}</p>
+      <div class="stars big">${stars(avg)}</div>
+      <p class="muted small">${tastings.length}回飲んだ${avg ? `・平均 ★${avg.toFixed(1)}` : ''}</p>
+      ${(r.tags || []).length ? `<div class="chips center">${r.tags.map((t) => `<span class="chip static">#${esc(t)}</span>`).join('')}</div>` : ''}
     </div>
-    ${radar(r.taste)}
-    ${r.notes ? `<blockquote class="notes">${esc(r.notes)}</blockquote>` : ''}
-    <dl class="specs">${spec.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    ${r.quick ? '<div class="todo-box"><span>⚡ さっと保存した記録です。銘柄などを入力しておきましょう。</span><button class="btn primary" data-act="edit">詳細を入力</button></div>' : ''}
+    <div class="row center">
+      <button class="btn primary" data-act="retaste">🔁 飲み直しを記録</button>
+      <button class="btn" data-act="card">🖼 カード画像</button>
+    </div>
+    <div id="card-preview"></div>
+    ${last?.taste ? `<h3 class="sub-head">最新の味わい（${esc(last.date)}）</h3>${radar([last.taste])}` : ''}
+    ${spec.length ? `<dl class="specs">${spec.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
+
+    <h3 class="sub-head">飲んだ記録</h3>
+    <ol class="timeline">
+      ${tastings.map((t) => `
+        <li>
+          <div class="t-head"><b>${esc(t.date)}</b><span class="stars">${stars(t.rating)}</span></div>
+          ${(t.temps || []).length ? `<div class="chips">${t.temps.map((x) => `<span class="chip static">${esc(x)}</span>`).join('')}</div>` : ''}
+          ${t.place || t.pairing ? `<p class="muted small">${esc([t.place, t.pairing && '料理：' + t.pairing].filter(Boolean).join('　'))}</p>` : ''}
+          ${t.notes ? `<p class="t-notes">${esc(t.notes)}</p>` : ''}
+          <div class="t-actions">
+            <button class="link" data-act="edit-t" data-t="${esc(t.id)}">編集</button>
+            ${tastings.length > 1 ? `<button class="link danger" data-act="del-t" data-t="${esc(t.id)}">削除</button>` : ''}
+          </div>
+        </li>`).join('')}
+    </ol>
+
     <div class="row">
       <button class="btn" data-act="fav">${r.fav ? '♥ お気に入り' : '♡ お気に入り'}</button>
       <button class="btn" data-act="share">📤 シェア</button>
-      <button class="btn" data-act="edit">✏️ 編集</button>
+      <button class="btn" data-act="edit">✏️ お酒の情報</button>
       <button class="btn danger" data-act="del">🗑 削除</button>
     </div>`;
 }
 
 $('#detail').onclick = async (e) => {
-  const act = e.target.closest('[data-act]')?.dataset.act;
-  if (!act) return;
-  const r = state.records.find((x) => x.id === state.detailId);
-  if (act === 'edit') {
-    state.editId = r.id;
-    fillForm(r);
-    go('form');
-  } else if (act === 'fav') {
-    r.fav = !r.fav;
-    await db.put(r);
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+  const r = findRec(state.detailId);
+  if (act === 'edit') openForm('bottle', r.id);
+  else if (act === 'retaste') openForm('tasting', r.id);
+  else if (act === 'edit-t') openForm('tasting', r.id, el.dataset.t);
+  else if (act === 'del-t') {
+    if (!(await ask('この飲んだ記録を削除しますか？', '削除する'))) return;
+    await db.put({ ...r, tastings: r.tastings.filter((t) => t.id !== el.dataset.t), updatedAt: Date.now() });
+    await reload();
     renderDetail();
-  } else if (act === 'share') {
-    shareRecord(r);
-  } else if (act === 'del' && await ask(`「${r.name}」を削除しますか？`, '削除する')) {
+  } else if (act === 'fav') {
+    await db.put({ ...r, fav: !r.fav });
+    await reload();
+    renderDetail();
+  } else if (act === 'share') shareRecord(r);
+  else if (act === 'card') showCard(r);
+  else if (act === 'card-share') shareCard(r);
+  else if (act === 'card-save') saveCard(r);
+  else if (act === 'del' && await ask(`「${displayName(r)}」と飲んだ記録をすべて削除しますか？`, '削除する')) {
     await db.del(r.id);
     await reload();
     toast('削除しました');
@@ -779,11 +1123,12 @@ $('#detail').onclick = async (e) => {
 };
 
 async function shareRecord(r) {
-  const text = `${r.name}${r.brewery ? `（${r.brewery}）` : ''} ${stars(r.rating)}\n${r.notes || ''}\n#酒ラベル帳`.trim();
-  const file = new File([r.image], `${r.name}.jpg`, { type: 'image/jpeg' });
+  const t = latest(r);
+  const text = `${displayName(r)}${r.brewery ? `（${r.brewery}）` : ''} ${stars(avgRating(r))}\n${t?.notes || ''}\n#${profile.appName}`.trim();
+  const file = new File([r.image], `${displayName(r)}.jpg`, { type: 'image/jpeg' });
   try {
-    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: r.name, text });
-    else if (navigator.share) await navigator.share({ title: r.name, text });
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: displayName(r), text });
+    else if (navigator.share) await navigator.share({ title: displayName(r), text });
     else {
       await navigator.clipboard.writeText(text);
       toast('テキストをコピーしました');
@@ -793,39 +1138,167 @@ async function shareRecord(r) {
   }
 }
 
-// ---------------------------------------------------------------- stats
-function tasteProfile(rs) {
-  const liked = rs.filter((r) => (r.rating || 0) >= 4 && r.taste);
+let cardBlob = null;
+async function showCard(r) {
+  busy(true, 'カード画像を作成中…');
+  try {
+    cardBlob = await makeCard(r, profile);
+    if (state.cardUrl) URL.revokeObjectURL(state.cardUrl);
+    state.cardUrl = URL.createObjectURL(cardBlob);
+    $('#card-preview').innerHTML = `
+      <figure class="card-figure">
+        <img src="${state.cardUrl}" alt="シェア用のカード画像">
+        <figcaption class="row center">
+          <button class="btn primary" data-act="card-share">📤 カードをシェア</button>
+          <button class="btn" data-act="card-save">⬇ 画像を保存</button>
+        </figcaption>
+      </figure>`;
+  } catch (err) {
+    console.error(err);
+    toast('カード画像を作れませんでした');
+  } finally {
+    busy(false);
+  }
+}
+
+const cardName = (r) => `${displayName(r)}-${today()}.png`;
+
+async function shareCard(r) {
+  if (!cardBlob) return;
+  const file = new File([cardBlob], cardName(r), { type: 'image/png' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: displayName(r) });
+    else await saveCard(r);
+  } catch (err) {
+    if (err.name !== 'AbortError') toast('シェアできませんでした。「画像を保存」を使ってください');
+  }
+}
+
+async function saveFile(blob, filename) {
+  // claude.ai の Artifact 上ではページから直接ダウンロードできないため downloads 機能を使う
+  const downloads = window.claude?.use ? await window.claude.use('downloads').catch(() => null) : null;
+  if (downloads) {
+    await downloads.save({ filename, data: blob }).catch((err) => {
+      if (err?.code !== 'declined') toast('保存できませんでした');
+    });
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const saveCard = (r) => cardBlob && saveFile(cardBlob, cardName(r));
+
+// ---------------------------------------------------------------- 飲み比べ
+function renderCompare() {
+  const rs = [...state.compareSel].map(findRec).filter(Boolean);
+  const tastes = rs.map((r) => avgTaste(r.tastings || [], AXES));
+  const rows = [
+    ['種類', (r) => r.type || '—'],
+    ['産地', (r) => r.pref || '—'],
+    ['原料米', (r) => r.rice || '—'],
+    ['精米歩合', (r) => (r.polish != null ? r.polish + '%' : '—')],
+    ['度数', (r) => (r.abv != null ? r.abv + '%' : '—')],
+    ['平均評価', (r) => (avgRating(r) ? '★' + avgRating(r).toFixed(1) : '—')],
+    ['飲んだ回数', (r) => `${r.tastings.length}回`],
+    ['最後に飲んだ日', (r) => lastDate(r)],
+    ['飲み方', (r) => [...new Set(r.tastings.flatMap((t) => t.temps || []))].join('、') || '—'],
+  ];
+  $('#compare').innerHTML = `
+    <div class="legend">${rs.map((r, i) => `<span><i style="background:${SERIES[i]}"></i>${esc(displayName(r))}</span>`).join('')}</div>
+    ${tastes.some(Boolean) ? radar(tastes, 300, 'compare-radar') : '<p class="muted small">味わいの記録がまだありません。</p>'}
+    <p class="muted small center">味わいは、それぞれの飲んだ記録の平均です。</p>
+    <div class="table-wrap">
+      <table class="cmp">
+        <thead><tr><th></th>${rs.map((r, i) => `<th><i style="background:${SERIES[i]}"></i>${esc(displayName(r))}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map(([k, f]) => `<tr><th>${k}</th>${rs.map((r) => `<td>${esc(f(r))}</td>`).join('')}</tr>`).join('')}</tbody>
+      </table>
+    </div>
+    <div class="row"><button class="btn" id="compare-done">選び直す</button></div>`;
+  $('#compare-done').onclick = () => history.back();
+}
+
+// ---------------------------------------------------------------- 酒歴（統計）
+function tasteProfile(tastings) {
+  const liked = tastings.filter((t) => (t.rating || 0) >= 4 && t.taste);
   if (!liked.length) return null;
-  const avg = Object.fromEntries(TASTE_AXES.map((a) => [a.key, liked.reduce((s, r) => s + (r.taste[a.key] ?? 3), 0) / liked.length]));
-  const top = [...TASTE_AXES].sort((a, b) => avg[b.key] - avg[a.key])[0].key;
-  const label = {
-    aroma: '🌸 華やか香り派', sweet: '🍑 ふくよか甘口派', acid: '🍋 爽やか酸味派',
-    umami: '🍚 旨口じっくり派', dry: '⚔️ 辛口キレ派', body: '🪵 濃醇コク派',
-  }[top];
+  const avg = avgTaste(liked, AXES);
+  const top = [...AXES].sort((a, b) => avg[b.key] - avg[a.key])[0].key;
   const spread = Math.max(...Object.values(avg)) - Math.min(...Object.values(avg));
-  return { avg, label: spread < 0.8 ? '⚖️ バランス派' : label, n: liked.length };
+  return { avg, label: profile.tasteTypes[spread < 0.8 ? 'balance' : top], n: liked.length };
+}
+
+function prefMap(counts) {
+  const cell = 30, gap = 3;
+  const cols = 13, rows = 12;
+  const level = (n) => (!n ? 0 : n === 1 ? 1 : n <= 3 ? 2 : 3);
+  const tiles = Object.entries(PREF_TILES).map(([p, [x, y]]) => {
+    const n = counts[p] || 0;
+    const big = p === '北海道';
+    const w = big ? cell * 2 + gap : cell, h = big ? cell * 2 + gap : cell;
+    const px = x * (cell + gap) - (big ? cell + gap : 0), py = y * (cell + gap);
+    return `<g class="tile lv${level(n)}" data-pref="${p}" tabindex="0" role="button" aria-label="${p} ${n}本">
+      <rect x="${px}" y="${py}" width="${w}" height="${h}" rx="5"/>
+      <text x="${px + w / 2}" y="${py + h / 2}" text-anchor="middle" dominant-baseline="central">${shortPref(p).slice(0, 3)}</text>
+      ${n ? `<title>${p}：${n}本</title>` : ''}
+    </g>`;
+  }).join('');
+  return `<svg class="japan" viewBox="-2 -2 ${cols * (cell + gap) + 4} ${rows * (cell + gap) + 4}" role="img" aria-label="飲んだお酒の都道府県地図">${tiles}</svg>
+    <div class="map-legend"><span><i class="lv0"></i>まだ</span><span><i class="lv1"></i>1本</span><span><i class="lv2"></i>2〜3本</span><span><i class="lv3"></i>4本以上</span></div>
+    <p class="muted small">県をタップすると、その県のお酒だけを一覧で表示します。</p>`;
+}
+
+function yearReview(year) {
+  const ts = allTastings(state.records).filter((t) => (t.date || '').startsWith(String(year)));
+  if (!ts.length) return `<p class="muted small">${year}年の記録はまだありません。</p>`;
+  const bottles = [...new Set(ts.map((t) => t.bottle))];
+  const prefs = new Set(bottles.map((b) => b.pref).filter((p) => PREFS.includes(p)));
+  const months = Array.from({ length: 12 }, (_, i) => ts.filter((t) => +t.date.slice(5, 7) === i + 1).length);
+  const maxM = Math.max(1, ...months);
+  const best = [...ts].filter((t) => t.rating).sort((a, b) => b.rating - a.rating || b.date.localeCompare(a.date))[0];
+  const tempCount = {};
+  for (const t of ts) for (const x of t.temps || []) tempCount[x] = (tempCount[x] || 0) + 1;
+  const favTemp = Object.entries(tempCount).sort((a, b) => b[1] - a[1])[0];
+  const prof = tasteProfile(ts);
+  return `
+    <div class="kpis small">
+      <div class="kpi"><b>${ts.length}</b><span>飲んだ回数</span></div>
+      <div class="kpi"><b>${bottles.length}</b><span>銘柄</span></div>
+      <div class="kpi"><b>${prefs.size}</b><span>都道府県</span></div>
+    </div>
+    <div class="months" role="img" aria-label="月ごとの飲んだ回数">
+      ${months.map((n, i) => `<div class="m"><i style="height:${(n / maxM) * 100}%"></i><b>${n || ''}</b><span>${i + 1}</span></div>`).join('')}
+    </div>
+    <ul class="review-list">
+      ${best ? `<li>いちばん好きだった一本：<b>${esc(displayName(best.bottle))}</b> ${stars(best.rating)}</li>` : ''}
+      ${favTemp ? `<li>よく飲んだ温度：<b>${esc(favTemp[0])}</b>（${favTemp[1]}回）</li>` : ''}
+      ${prof ? `<li>この年の好み：<b>${esc(prof.label)}</b></li>` : ''}
+    </ul>`;
 }
 
 function renderStats() {
   const rs = state.records;
+  const ts = allTastings(rs);
   const prefCounts = {};
   for (const r of rs) if (PREFS.includes(r.pref)) prefCounts[r.pref] = (prefCounts[r.pref] || 0) + 1;
   const visited = Object.keys(prefCounts).length;
-  const rated = rs.filter((r) => r.rating);
-  const avgRating = rated.length ? (rated.reduce((s, r) => s + r.rating, 0) / rated.length).toFixed(1) : '—';
-  const month = today().slice(0, 7);
-  const thisMonth = rs.filter((r) => (r.date || '').startsWith(month)).length;
-  const catCounts = CATEGORIES.map((c) => [c, rs.filter((r) => r.category === c).length]).filter(([, n]) => n);
-  const maxCat = Math.max(1, ...catCounts.map(([, n]) => n));
-  const top = [...rated].sort((a, b) => b.rating - a.rating || b.createdAt - a.createdAt).slice(0, 3);
-  const profile = tasteProfile(rs);
+  const rated = ts.filter((t) => t.rating);
+  const avg = rated.length ? (rated.reduce((s, t) => s + t.rating, 0) / rated.length).toFixed(1) : '—';
+  const gradeCounts = [...profile.grades, 'その他'].map((g) => [g, rs.filter((r) => (g === 'その他' ? !profile.grades.includes(r.type) : r.type === g)).length]).filter(([, n]) => n);
+  const maxG = Math.max(1, ...gradeCounts.map(([, n]) => n));
+  const top = [...rs].filter((r) => avgRating(r)).sort((a, b) => avgRating(b) - avgRating(a) || b.createdAt - a.createdAt).slice(0, 3);
+  const prof = tasteProfile(ts);
+  const ctx = badgeContext(rs);
+  const years = [...new Set([new Date().getFullYear(), ...ts.map((t) => +(t.date || '').slice(0, 4)).filter(Boolean)])].sort((a, b) => b - a);
+  if (!years.includes(state.reviewYear)) state.reviewYear = years[0];
 
   $('#stats').innerHTML = `
     <div class="kpis">
-      <div class="kpi"><b>${rs.length}</b><span>記録した本数</span></div>
-      <div class="kpi"><b>${thisMonth}</b><span>今月</span></div>
-      <div class="kpi"><b>${avgRating}</b><span>平均評価</span></div>
+      <div class="kpi"><b>${rs.length}</b><span>銘柄</span></div>
+      <div class="kpi"><b>${ts.length}</b><span>飲んだ回数</span></div>
+      <div class="kpi"><b>${avg}</b><span>平均評価</span></div>
       <div class="kpi"><b>${visited}<small>/47</small></b><span>都道府県</span></div>
     </div>
 
@@ -836,39 +1309,65 @@ function renderStats() {
     </div>
 
     <div class="panel">
-      <h3>あなたの好み</h3>
-      ${profile
-        ? `<p class="profile">${profile.label}</p>${radar(profile.avg, 240, 'small')}
-           <p class="muted small">★4以上の ${profile.n} 本の味わい平均から判定（簡易的な目安です）</p>`
-        : '<p class="muted small">★4以上をつけたお酒が増えると、好みの傾向を表示します。</p>'}
+      <div class="panel-head">
+        <h3>📅 ふりかえり</h3>
+        <select id="review-year" aria-label="年">${years.map((y) => `<option value="${y}" ${y === state.reviewYear ? 'selected' : ''}>${y}年</option>`).join('')}</select>
+      </div>
+      ${yearReview(state.reviewYear)}
     </div>
 
     <div class="panel">
       <h3>🗾 都道府県めぐり ${visited}/47</h3>
-      <div class="prefs">${PREFS.map((p) => `<span class="pref${prefCounts[p] ? ' on' : ''}" title="${p}">${p.replace(/[都府県]$/, '')}${prefCounts[p] ? `<i>${prefCounts[p]}</i>` : ''}</span>`).join('')}</div>
+      ${prefMap(prefCounts)}
     </div>
 
-    ${catCounts.length ? `<div class="panel"><h3>カテゴリ</h3>
-      ${catCounts.map(([c, n]) => `<div class="bar"><span>${c}</span><i style="width:${(n / maxCat) * 100}%"></i><b>${n}</b></div>`).join('')}</div>` : ''}
+    <div class="panel">
+      <h3>あなたの好み</h3>
+      ${prof
+        ? `<p class="profile">${esc(prof.label)}</p>${radar([prof.avg], 240, 'small')}
+           <p class="muted small">★4以上の ${prof.n} 回の味わい平均から判定（簡易的な目安です）</p>`
+        : '<p class="muted small">★4以上をつけた記録が増えると、好みの傾向を表示します。</p>'}
+    </div>
+
+    ${gradeCounts.length ? `<div class="panel"><h3>種類</h3>
+      ${gradeCounts.map(([g, n]) => `<div class="bar"><span>${g}</span><i style="width:${(n / maxG) * 100}%"></i><b>${n}</b></div>`).join('')}</div>` : ''}
 
     ${top.length ? `<div class="panel"><h3>🏆 ベスト3</h3><ol class="best">
-      ${top.map((r) => `<li data-id="${esc(r.id)}"><img src="${thumbUrl(r)}" alt=""><span><b>${esc(r.name)}</b><small class="stars">${stars(r.rating)}</small></span></li>`).join('')}</ol></div>` : ''}
+      ${top.map((r) => `<li data-id="${esc(r.id)}"><img src="${thumbUrl(r)}" alt=""><span><b>${esc(displayName(r))}</b><small class="stars">${stars(avgRating(r))}</small></span></li>`).join('')}</ol></div>` : ''}
 
     <div class="panel">
-      <h3>🏅 バッジ ${earnedBadges(rs).length}/${BADGES.length}</h3>
-      <div class="badges">${BADGES.map((b) => `<div class="badge${b.test(rs) ? ' on' : ''}"><span>${b.icon}</span><b>${b.name}</b><small>${b.desc}</small></div>`).join('')}</div>
+      <h3>🏅 バッジ ${earnedBadges(rs).length}/${profile.badges.length}</h3>
+      <div class="badges">${profile.badges.map((b) => `<div class="badge${b.test(ctx) ? ' on' : ''}"><span>${b.icon}</span><b>${b.name}</b><small>${b.desc}</small></div>`).join('')}</div>
     </div>`;
 
   $('#pick')?.addEventListener('click', () => {
-    const pool = rs.filter((r) => r.fav || (r.rating || 0) >= 4);
+    const pool = rs.filter((r) => r.fav || avgRating(r) >= 4);
     const list = pool.length ? pool : rs;
     state.detailId = list[Math.floor(Math.random() * list.length)].id;
     go('detail');
   });
+  $('#review-year').onchange = (e) => {
+    state.reviewYear = +e.target.value;
+    renderStats();
+  };
   $$('.best li').forEach((li) => (li.onclick = () => {
     state.detailId = li.dataset.id;
     go('detail');
   }));
+  const openPref = (el) => {
+    const p = el.closest('[data-pref]')?.dataset.pref;
+    if (!p) return;
+    if (!prefCounts[p]) {
+      toast(`${p}のお酒はまだありません`);
+      return;
+    }
+    state.prefFilter = p;
+    go('list');
+  };
+  $('.japan').addEventListener('click', (e) => openPref(e.target));
+  $('.japan').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') openPref(e.target);
+  });
 
   navigator.storage?.estimate?.().then(({ usage, quota }) => {
     $('#storage').textContent = `使用量 ${(usage / 1048576).toFixed(1)}MB / 上限の目安 ${(quota / 1048576).toFixed(0)}MB。データはこの端末のブラウザ内に保存されます。機種変更やブラウザのデータ削除に備えて、ときどきバックアップしてください。`;
@@ -887,21 +1386,8 @@ $('#export').onclick = async () => {
   try {
     const out = [];
     for (const r of state.records) out.push({ ...r, image: await blobToDataUrl(r.image), thumb: r.thumb ? await blobToDataUrl(r.thumb) : null });
-    const blob = new Blob([JSON.stringify({ app: 'sake-label-book', version: 1, records: out })], { type: 'application/json' });
-    const filename = `sake-label-book-${today()}.json`;
-    // claude.ai の Artifact 上ではページから直接ダウンロードできないため downloads 機能を使う
-    const downloads = window.claude?.use ? await window.claude.use('downloads').catch(() => null) : null;
-    if (downloads) {
-      await downloads.save({ filename, data: blob }).catch((err) => {
-        if (err?.code !== 'declined') toast('保存できませんでした');
-      });
-    } else {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = filename;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    }
+    const blob = new Blob([JSON.stringify({ app: 'sake-label-book', profile: profile.id, version: 2, records: out })], { type: 'application/json' });
+    await saveFile(blob, `sake-label-book-${today()}.json`);
   } finally {
     busy(false);
   }
@@ -918,6 +1404,7 @@ $('#import').onchange = async (e) => {
     for (const r of data.records) {
       r.image = await (await fetch(r.image)).blob();
       r.thumb = r.thumb ? await (await fetch(r.thumb)).blob() : null;
+      migrate(r);
       await db.put(r);
     }
     await reload();
@@ -932,10 +1419,12 @@ $('#import').onchange = async (e) => {
 
 // ---------------------------------------------------------------- init
 (async function init() {
+  applySettings();
   buildForm();
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   await reload();
   history.replaceState({ view: 'list' }, '', '#list');
   go('list', false);
+  if (store.get('age') !== 'ok' || !store.get('onboarded')) showGate();
 })();

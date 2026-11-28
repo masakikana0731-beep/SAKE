@@ -9,48 +9,17 @@ export const PREFS = [
 ];
 export const OTHER_ORIGINS = ['海外', '不明'];
 
-export const CATEGORIES = ['日本酒', '焼酎', '泡盛', 'ワイン', 'ビール', 'ウイスキー', '梅酒・果実酒', 'その他'];
+export const shortPref = (p) => (p === '北海道' ? p : p.replace(/[都府県]$/, ''));
 
-export const TYPES = [
-  '純米大吟醸', '大吟醸', '純米吟醸', '吟醸', '特別純米', '純米', '特別本醸造', '本醸造', '普通酒',
-  '生酛', '山廃', '生酒', '生詰', 'ひやおろし', '原酒', 'にごり', 'スパークリング', '古酒',
-  '芋焼酎', '麦焼酎', '米焼酎', '黒糖焼酎', '赤ワイン', '白ワイン', 'ロゼ', 'IPA', 'ラガー',
-  'シングルモルト', 'ブレンデッド',
-];
-
-export const TEMPS = [
-  '雪冷え 5℃', '花冷え 10℃', '涼冷え 15℃', '常温', '日向燗 30℃', '人肌燗 35℃',
-  'ぬる燗 40℃', '上燗 45℃', '熱燗 50℃', '飛び切り燗 55℃', 'ロック', '水割り', 'お湯割り', 'ソーダ割り',
-];
-
-export const TASTE_AXES = [
-  { key: 'aroma', label: '香り' },
-  { key: 'sweet', label: '甘み' },
-  { key: 'acid', label: '酸味' },
-  { key: 'umami', label: '旨味' },
-  { key: 'dry', label: 'キレ' },
-  { key: 'body', label: 'コク' },
-];
-
-const prefCount = (rs) => new Set(rs.map((r) => r.pref).filter((p) => PREFS.includes(p))).size;
-const maxBrewery = (rs) => {
-  const m = {};
-  for (const r of rs) if (r.brewery) m[r.brewery] = (m[r.brewery] || 0) + 1;
-  return Math.max(0, ...Object.values(m));
+// 地図の塗り絵用：各都道府県を1マスにした配置（おおよその位置関係を保ったタイル地図）[列, 行]
+export const PREF_TILES = {
+  北海道: [12, 0], 青森県: [12, 2], 秋田県: [11, 3], 岩手県: [12, 3],
+  新潟県: [10, 4], 山形県: [11, 4], 宮城県: [12, 4],
+  石川県: [7, 5], 富山県: [8, 5], 長野県: [9, 5], 群馬県: [10, 5], 福島県: [11, 5],
+  島根県: [3, 6], 鳥取県: [4, 6], 福井県: [7, 6], 岐阜県: [8, 6], 山梨県: [9, 6], 埼玉県: [10, 6], 栃木県: [11, 6], 茨城県: [12, 6],
+  山口県: [2, 7], 広島県: [3, 7], 岡山県: [4, 7], 兵庫県: [5, 7], 京都府: [6, 7], 滋賀県: [7, 7], 愛知県: [8, 7], 静岡県: [9, 7], 東京都: [10, 7], 千葉県: [11, 7],
+  佐賀県: [0, 8], 福岡県: [1, 8], 大阪府: [6, 8], 奈良県: [7, 8], 三重県: [8, 8], 神奈川県: [10, 8],
+  長崎県: [0, 9], 熊本県: [1, 9], 大分県: [2, 9], 愛媛県: [3, 9], 香川県: [4, 9], 和歌山県: [7, 9],
+  鹿児島県: [1, 10], 宮崎県: [2, 10], 高知県: [3, 10], 徳島県: [4, 10],
+  沖縄県: [0, 11],
 };
-
-export const BADGES = [
-  { icon: '🍶', name: 'はじめの一本', desc: '最初の1本を記録', test: (rs) => rs.length >= 1 },
-  { icon: '🔟', name: '十本達成', desc: '10本記録', test: (rs) => rs.length >= 10 },
-  { icon: '🏮', name: '五十本の酒豪', desc: '50本記録', test: (rs) => rs.length >= 50 },
-  { icon: '🏯', name: '百本斬り', desc: '100本記録', test: (rs) => rs.length >= 100 },
-  { icon: '🗾', name: '五県めぐり', desc: '5都道府県のお酒', test: (rs) => prefCount(rs) >= 5 },
-  { icon: '🚄', name: '日本半周', desc: '24都道府県のお酒', test: (rs) => prefCount(rs) >= 24 },
-  { icon: '👑', name: '全国制覇', desc: '47都道府県すべて', test: (rs) => prefCount(rs) >= 47 },
-  { icon: '♨️', name: '燗酒デビュー', desc: '燗で飲んだ記録', test: (rs) => rs.some((r) => (r.temps || []).some((t) => t.includes('燗'))) },
-  { icon: '⭐', name: '運命の一本', desc: '★5をつけた', test: (rs) => rs.some((r) => r.rating === 5) },
-  { icon: '💎', name: '大吟醸の誘惑', desc: '大吟醸を記録', test: (rs) => rs.some((r) => (r.type || '').includes('大吟醸')) },
-  { icon: '🌈', name: '酒の旅人', desc: '3カテゴリ以上', test: (rs) => new Set(rs.map((r) => r.category)).size >= 3 },
-  { icon: '🏭', name: '蔵推し', desc: '同じ蔵を3本', test: (rs) => maxBrewery(rs) >= 3 },
-  { icon: '🍽', name: 'ペアリング上手', desc: '料理を5回記録', test: (rs) => rs.filter((r) => r.pairing).length >= 5 },
-];
