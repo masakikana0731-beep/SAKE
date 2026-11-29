@@ -355,13 +355,16 @@ $('#compare-mode').onclick = (e) => {
 $('#compare-go').onclick = () => go('compare');
 
 // ---------------------------------------------------------------- camera
+// 撮影はアプリ内のカメラ映像を最優先で起動する。使えない環境では「カメラで撮る／写真フォルダから選ぶ」の2択を出す
 async function openCamera() {
   const msg = $('#cam-msg');
   msg.textContent = 'カメラを起動中…';
+  msg.classList.remove('choice');
+  $('.cam-controls').hidden = false;
   $('#shutter').disabled = true;
   $('#torch').hidden = true;
   try {
-    // 許可ダイアログが出ないまま待ち続ける環境があるため、一定時間で諦めて代替手段を出す
+    // 許可ダイアログが出ないまま待ち続ける環境があるため、一定時間で諦めて2択を出す
     await Promise.race([
       cam.start($('#video')),
       new Promise((_, reject) => setTimeout(() => reject(new Error('camera timeout')), 5000)),
@@ -372,10 +375,22 @@ async function openCamera() {
   } catch (err) {
     console.warn(err);
     cam.stop();
-    msg.innerHTML = `<label class="btn primary big">📷 撮影 / 写真を選ぶ<input type="file" accept="image/*" class="vh"></label>
-      <br><small>出てきたメニューで「カメラ」を選ぶと撮影できます。<br>何も起きない場合は、下の「サンプル画像で試す」で動きを確認できます。</small>`;
-    $('input', msg).onchange = onFile;
+    showCaptureChoice(err?.name === 'NotAllowedError');
   }
+}
+
+function showCaptureChoice(denied) {
+  const msg = $('#cam-msg');
+  msg.classList.add('choice');
+  // 下の小さなボタンと同じ内容になるので隠す
+  $('.cam-controls').hidden = true;
+  msg.innerHTML = `
+    <b>${denied ? 'カメラの使用が許可されていません' : 'ここではカメラ映像を表示できません'}</b>
+    <span>撮り方を選んでください</span>
+    <label class="btn primary big">📷 カメラで撮る<input type="file" accept="image/*" capture="environment" class="vh"></label>
+    <label class="btn big">🖼 写真フォルダから選ぶ<input type="file" accept="image/*" class="vh"></label>
+    <small>「カメラで撮る」で何も起きない場合は、先にスマホのカメラで撮ってから「写真フォルダから選ぶ」を使ってください。${denied ? '<br>アプリ内でカメラを使うには、ブラウザの設定でこのサイトのカメラを「許可」にしてください。' : ''}</small>`;
+  $$('input', msg).forEach((i) => (i.onchange = onFile));
 }
 
 // カメラもファイル選択も使えない環境でも一連の流れを試せるよう、斜めに写ったラベル風の画像を描く

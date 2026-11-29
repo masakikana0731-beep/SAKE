@@ -451,3 +451,13 @@ label.btn { position: relative; }
 .howto p { margin: 0; }
 .resume { margin-top: 20px; display: grid; gap: 8px; justify-items: center; }
 #backup .row .primary { margin-left: 0; }
+
+/* カメラが使えないときの2択 */
+.cam-msg.choice {
+  inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 16px;
+  background: rgba(0, 0, 0, .72); text-shadow: none;
+}
+.cam-msg.choice b { font-size: 16px; }
+.cam-msg.choice .btn.big { width: min(280px, 100%); margin: 0; text-shadow: none; }
+.cam-msg.choice .btn:not(.primary) { background: rgba(255, 255, 255, .12); color: #fff; border-color: rgba(255, 255, 255, .35); }
+.cam-msg.choice small { max-width: 30em; line-height: 1.6; color: rgba(255, 255, 255, .85); }
