@@ -10,6 +10,11 @@ import {
   uid, isoDate, migrate, sortedTastings, latest, avgRating, avgTaste, lastDate, displayName, allTastings,
 } from './model.js';
 
+// 保存する写真の大きさ。ラベルが見分けられれば十分なので、強めに圧縮して端末の容量を節約する
+const IMAGE = { max: 1000, quality: 0.6 };
+const THUMB = { max: 320, quality: 0.6 };
+const compress = (canvas, o) => im.toBlob(im.scaleDown(canvas, o.max), 'image/jpeg', o.quality);
+
 const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 const AXES = profile.tasteAxes;
 const KEY = (k) => `${profile.id}.${k}`;
@@ -631,8 +636,10 @@ $('#adj-next').onclick = async () => {
   await nextFrame();
   try {
     const full = processImage(im.rotate(d.warped, d.rot), adjOpts());
-    d.blob = await im.toBlob(full, 'image/jpeg', 0.9);
-    d.thumb = await im.toBlob(im.scaleDown(full, 480), 'image/jpeg', 0.82);
+    d.blob = await compress(full, IMAGE);
+    d.thumb = await compress(full, THUMB);
+    // 文字読み取りは細部が要るので、保存しない高画質版をこの記録の間だけ持っておく
+    d.ocrBlob = await im.toBlob(im.scaleDown(full, 1800), 'image/jpeg', 0.85);
     openForm('new');
   } finally {
     busy(false);
@@ -896,7 +903,7 @@ async function readLabelText(blob, onStatus) {
 $('#ocr-btn').onclick = async () => {
   const status = $('#ocr-status');
   const btn = $('#ocr-btn');
-  const source = state.form.mode === 'new' ? state.draft?.blob : findRec(state.form.bottleId)?.image;
+  const source = state.form.mode === 'new' ? (state.draft?.ocrBlob || state.draft?.blob) : findRec(state.form.bottleId)?.image;
   if (!source) return;
   btn.disabled = true;
   try {
@@ -1370,9 +1377,41 @@ function renderStats() {
   });
 
   navigator.storage?.estimate?.().then(({ usage, quota }) => {
-    $('#storage').textContent = `使用量 ${(usage / 1048576).toFixed(1)}MB / 上限の目安 ${(quota / 1048576).toFixed(0)}MB。データはこの端末のブラウザ内に保存されます。機種変更やブラウザのデータ削除に備えて、ときどきバックアップしてください。`;
+    const photos = rs.reduce((n, r) => n + (r.image?.size || 0) + (r.thumb?.size || 0), 0);
+    const per = rs.length ? Math.round(photos / rs.length / 1024) : 0;
+    $('#storage').textContent = `写真 ${rs.length}本ぶん ${(photos / 1048576).toFixed(1)}MB（1本あたり約${per}KB）／ 使用量 ${(usage / 1048576).toFixed(1)}MB・上限の目安 ${(quota / 1048576).toFixed(0)}MB。` +
+      '写真と記録はこの端末のブラウザの中だけに保存され、ほかの人やサーバーには送られません。機種変更やブラウザのデータ削除に備えて、ときどきバックアップしてください。';
   });
 }
+
+// ---------------------------------------------------------------- 写真を軽くする（以前の高画質な写真を圧縮し直す）
+$('#shrink').onclick = async () => {
+  const heavy = state.records.filter((r) => (r.image?.size || 0) > 160 * 1024);
+  if (!heavy.length) {
+    toast('軽くできる写真はありません');
+    return;
+  }
+  if (!(await ask(`${heavy.length}本の写真を圧縮し直します。画質は下がりますが、元に戻せません。よろしいですか？`, '軽くする'))) return;
+  busy(true, '写真を軽くしています…');
+  let saved = 0;
+  try {
+    for (const r of heavy) {
+      const c = await im.blobToCanvas(r.image, 2400);
+      const image = await compress(c, IMAGE);
+      const thumb = await compress(c, THUMB);
+      saved += r.image.size + (r.thumb?.size || 0) - image.size - thumb.size;
+      await db.put({ ...r, image, thumb });
+    }
+    await reload();
+    renderStats();
+    toast(`${(saved / 1048576).toFixed(1)}MB 軽くしました`);
+  } catch (err) {
+    console.error(err);
+    toast('途中で失敗しました。もう一度お試しください');
+  } finally {
+    busy(false);
+  }
+};
 
 // ---------------------------------------------------------------- backup
 const blobToDataUrl = (b) => new Promise((resolve) => {
