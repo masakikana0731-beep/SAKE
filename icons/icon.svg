@@ -1,7 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#12151f"/>
-  <path d="M206 92h100v48c0 22 18 34 30 56 14 26 22 58 22 96v104c0 22-18 40-40 40H194c-22 0-40-18-40-40V292c0-38 8-70 22-96 12-22 30-34 30-56z" fill="#f3eee2"/>
-  <rect x="196" y="72" width="120" height="36" rx="10" fill="#d9a441"/>
-  <rect x="180" y="262" width="152" height="150" rx="10" fill="#d9a441"/>
-  <text x="256" y="364" font-family="serif" font-size="96" font-weight="700" text-anchor="middle" fill="#12151f">酒</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="75%">
+      <stop offset="0" stop-color="#26304d"/>
+      <stop offset="1" stop-color="#10131c"/>
+    </radialGradient>
+    <linearGradient id="body" x1="0" x2="1">
+      <stop offset="0" stop-color="#fbf7ec"/>
+      <stop offset=".6" stop-color="#efe6d0"/>
+      <stop offset="1" stop-color="#d9ccae"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e8bb5c"/>
+      <stop offset="1" stop-color="#c48d2a"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g transform="translate(256 262) scale(1.32) translate(-256 -262)">
+    <!-- 徳利 -->
+    <ellipse cx="256" cy="414" rx="118" ry="12" fill="#000" opacity=".35"/>
+    <rect x="212" y="96" width="88" height="22" rx="9" fill="url(#body)"/>
+    <path d="M222 114 H290 C290 134 282 146 282 166 C282 216 366 238 366 322 C366 384 336 412 298 412 H214
+             C176 412 146 384 146 322 C146 238 230 216 230 166 C230 146 222 134 222 114 Z" fill="url(#body)"/>
+    <!-- ラベル -->
+    <rect x="198" y="252" width="116" height="132" rx="10" fill="url(#gold)"/>
+    <rect x="207" y="261" width="98" height="114" rx="6" fill="none" stroke="#10131c" stroke-opacity=".35" stroke-width="2"/>
+    <text x="256" y="320" text-anchor="middle" dominant-baseline="central"
+          font-family="'Shippori Mincho B1', serif" font-weight="800" font-size="84" fill="#141a2b">酒</text>
+  </g>
 </svg>
