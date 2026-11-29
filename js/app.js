@@ -6,6 +6,7 @@ import profile from './profile.js';
 import { PREFS, OTHER_ORIGINS, PREF_TILES, shortPref } from './data.js';
 import { detectLabel } from './detect.js';
 import { makeCard } from './card.js';
+import { icon, hydrateIcons } from './icons.js';
 import {
   uid, isoDate, migrate, sortedTastings, latest, avgRating, avgTaste, lastDate, displayName, allTastings,
 } from './model.js';
@@ -22,7 +23,13 @@ const KEY = (k) => `${profile.id}.${k}`;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// 評価は5つの点で表す（半分は0.5刻みで丸める）
 const stars = (n) => {
+  const v = Math.round((n || 0) * 2) / 2;
+  const dots = [1, 2, 3, 4, 5].map((i) => `<i class="${v >= i ? 'on' : v >= i - 0.5 ? 'half' : ''}"></i>`).join('');
+  return `<span class="rate" role="img" aria-label="評価 ${v} / 5">${dots}</span>`;
+};
+const starsText = (n) => {
   const r = Math.round(n || 0);
   return '★'.repeat(r) + '☆'.repeat(5 - r);
 };
@@ -102,7 +109,7 @@ function applySettings() {
   if (s.theme === 'auto') delete root.dataset.theme;
   else root.dataset.theme = s.theme;
   const light = s.theme === 'light' || (s.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
-  $('meta[name="theme-color"]').content = light ? '#f5f6fa' : '#12151f';
+  $('meta[name="theme-color"]').content = light ? '#f1f0ec' : '#0e0e0d';
   $$('#settings [data-fs]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.fs === s.fs)));
   $$('#settings [data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === s.theme)));
 }
@@ -130,11 +137,11 @@ function installHelp() {
 }
 
 const INTRO = [
-  { icon: '📷', title: '撮る', body: 'ラベルを撮影するか、写真を選びます。ラベルの四隅は自動で見つけます。' },
-  { icon: '✨', title: '整える', body: '斜めに写ったラベルをまっすぐに直し、色と明るさを整えます。' },
-  { icon: '📝', title: '記録する', body: '銘柄を選ぶと酒蔵と産地が自動で入ります。急ぐときは「さっと保存」で写真と★だけ残せます。' },
-  { icon: '🔁', title: '何度でも楽しむ', body: '同じお酒を飲み直したら記録を追加。冷やと燗の違いや、飲み比べもできます。' },
-  { icon: '📲', title: 'ホーム画面に追加', body: '' },
+  { icon: 'camera', title: '撮る', body: 'ラベルを撮影するか、写真を選びます。ラベルの四隅は自動で見つけます。' },
+  { icon: 'wand', title: '整える', body: '斜めに写ったラベルをまっすぐに直し、色と明るさを整えます。' },
+  { icon: 'edit', title: '記録する', body: '銘柄を選ぶと酒蔵と産地が自動で入ります。急ぐときは「さっと保存」で写真と★だけ残せます。' },
+  { icon: 'refill', title: '何度でも楽しむ', body: '同じお酒を飲み直したら記録を追加。冷やと燗の違いや、飲み比べもできます。' },
+  { icon: 'download', title: 'ホーム画面に追加', body: '' },
 ];
 let introIndex = 0;
 
@@ -155,7 +162,7 @@ function startIntro() {
 }
 function renderIntro() {
   const s = INTRO[introIndex];
-  $('#intro-slide').innerHTML = `<p class="big-emoji">${s.icon}</p><h2>${s.title}</h2><p>${esc(s.body || installHelp())}</p>`;
+  $('#intro-slide').innerHTML = `<div class="intro-icon">${icon(s.icon)}</div><p class="intro-no">${String(introIndex + 1).padStart(2, '0')} / ${String(INTRO.length).padStart(2, '0')}</p><h2>${s.title}</h2><p>${esc(s.body || installHelp())}</p>`;
   $('#intro-dots').innerHTML = INTRO.map((_, i) => `<i class="${i === introIndex ? 'on' : ''}"></i>`).join('');
   $('#intro-next').textContent = introIndex === INTRO.length - 1 ? 'はじめる' : '次へ';
 }
@@ -293,12 +300,12 @@ function renderList() {
     return `
     <button class="card${sel ? ' selected' : ''}" data-id="${esc(r.id)}" ${state.compareMode ? `aria-pressed="${sel}"` : ''}>
       <img src="${thumbUrl(r)}" alt="" loading="lazy">
-      ${r.fav ? '<span class="fav">♥</span>' : ''}
-      ${state.compareMode ? `<span class="pick">${sel ? '✓' : ''}</span>` : ''}
+      ${r.fav ? `<span class="fav">${icon('heart')}</span>` : ''}
+      ${state.compareMode ? `<span class="pick">${sel ? icon('check') : ''}</span>` : ''}
       <span class="card-body">
         <b>${esc(displayName(r))}</b>
-        <span class="stars">${stars(avgRating(r))}${n > 1 ? `<em>×${n}</em>` : ''}</span>
-        <small>${r.quick ? '<i class="todo">詳細未入力</i>' : esc([r.pref, r.type].filter(Boolean).join(' · '))}</small>
+        <small>${r.quick ? '<em class="todo">詳細未入力</em>' : esc([r.pref && shortPref(r.pref), r.type].filter(Boolean).join(' · '))}</small>
+        <span class="card-rate">${stars(avgRating(r))}${n > 1 ? `<em>${n}回</em>` : ''}</span>
       </span>
     </button>`;
   }).join('');
@@ -306,11 +313,11 @@ function renderList() {
   const empty = $('#empty');
   empty.hidden = list.length > 0;
   empty.innerHTML = state.records.length
-    ? '<p class="big-emoji">🔍</p><p>条件に合うお酒がありません。</p>'
-    : `<p class="big-emoji">🍶</p><p>まだ記録がありません。<br>下の <b>＋撮影</b> からラベルを撮ってみましょう。</p>
+    ? `<div class="empty-mark">${icon('search')}</div><p>条件に合うお酒がありません。</p>`
+    : `<div class="empty-mark"><span class="seal big">酒</span></div><p class="empty-title">最初の一本を、ここに。</p><p>下の <b>撮影</b> からラベルを撮ってみましょう。</p>
        <div class="resume">
          <p class="muted small">以前の記録をバックアップしてある場合は、そのファイルを読み込むと続きから再開できます。</p>
-         <label class="btn">⬆ バックアップから再開<input type="file" class="vh restore-input" accept=".txt,.json,text/plain,application/json"></label>
+         <label class="btn">${icon('upload')}バックアップから再開<input type="file" class="vh restore-input" accept=".txt,.json,text/plain,application/json"></label>
        </div>`;
   updateCompareBar();
   updateBackupBanner();
@@ -387,8 +394,8 @@ function showCaptureChoice(denied) {
   msg.innerHTML = `
     <b>${denied ? 'カメラの使用が許可されていません' : 'ここではカメラ映像を表示できません'}</b>
     <span>撮り方を選んでください</span>
-    <label class="btn primary big">📷 カメラで撮る<input type="file" accept="image/*" capture="environment" class="vh"></label>
-    <label class="btn big">🖼 写真フォルダから選ぶ<input type="file" accept="image/*" class="vh"></label>
+    <label class="btn primary big">${icon('camera')}カメラで撮る<input type="file" accept="image/*" capture="environment" class="vh"></label>
+    <label class="btn big">${icon('image')}写真フォルダから選ぶ<input type="file" accept="image/*" class="vh"></label>
     <small>「カメラで撮る」で何も起きない場合は、先にスマホのカメラで撮ってから「写真フォルダから選ぶ」を使ってください。${denied ? '<br>アプリ内でカメラを使うには、ブラウザの設定でこのサイトのカメラを「許可」にしてください。' : ''}</small>`;
   $$('input', msg).forEach((i) => (i.onchange = onFile));
 }
@@ -501,7 +508,7 @@ function renderCrop() {
   c.getContext('2d').drawImage(src, 0, 0);
   cropSvg.setAttribute('viewBox', `0 0 ${src.width} ${src.height}`);
   $('#crop-hint').textContent = autoFound
-    ? '✨ ラベルを自動で見つけました。ずれていたら丸い点をドラッグして直してください。'
+    ? 'ラベルを自動で見つけました。ずれていたら丸い点をドラッグして直してください。'
     : 'ラベルを自動で見つけられませんでした。丸い点をドラッグして、ラベルの角に合わせてください。';
   drawQuad();
 }
@@ -673,7 +680,7 @@ function buildForm() {
   $('#rice-list').innerHTML = profile.rices.map((t) => `<option value="${t}">`).join('');
   $('#f-pref').innerHTML = '<option value="">—</option>' +
     [...PREFS, ...OTHER_ORIGINS].map((p) => `<option>${p}</option>`).join('');
-  $('#rating').innerHTML = [1, 2, 3, 4, 5].map((v) => `<button type="button" data-v="${v}" aria-label="${v}つ星">★</button>`).join('');
+  $('#rating').innerHTML = [1, 2, 3, 4, 5].map((v) => `<button type="button" data-v="${v}" aria-label="評価 ${v}"><i></i></button>`).join('');
   $('#temps').innerHTML = profile.temps.map((t) => `<label class="chip"><input type="checkbox" value="${t}">${t}</label>`).join('');
   $('#taste').innerHTML = AXES.map((a) => `
     <label class="slider">${a.label}<input type="range" min="0" max="5" step="1" value="3" data-key="${a.key}"><output>3</output></label>`).join('');
@@ -860,8 +867,8 @@ async function saveForm(quick) {
   state.draft = null;
   await reload();
   const gained = earnedBadges(state.records).filter((b) => !before.includes(b));
-  const done = { new: quick ? '⚡ さっと保存しました。詳細は後から入力できます' : '🍶 記録しました！', bottle: '更新しました', tasting: tastingId ? '更新しました' : '🔁 飲み直しを記録しました' }[mode];
-  toast(gained.length ? `🏅 バッジ獲得：${gained.join('、')}` : done);
+  const done = { new: quick ? 'さっと保存しました。詳細は後から入力できます' : '記録しました', bottle: '更新しました', tasting: tastingId ? '更新しました' : '飲み直しを記録しました' }[mode];
+  toast(gained.length ? `落款を獲得：${gained.join('、')}` : done);
   state.detailId = rec.id;
   state.form = { mode: 'new', bottleId: null, tastingId: null };
   history.replaceState({ view: 'list' }, '', '#list');
@@ -933,7 +940,7 @@ $('#ocr-btn').onclick = async () => {
     const brand = lookup.findBrandInText(best.text);
     const filled = applyFields({ ...(brand || {}), ...lookup.parseLabelText(best.text) });
     status.textContent = `${best.label}として読み取りました。` +
-      (filled.length ? `✅ ラベルから入力：${filled.join('・')}。` : '') +
+      (filled.length ? `ラベルから入力：${filled.join('・')}。` : '') +
       (lines.length ? '候補をタップすると、最後に選んだ入力欄（初期は銘柄）に入ります。' : '文字を検出できませんでした。手入力してください。');
     updateAssistLinks();
   } catch (err) {
@@ -990,7 +997,7 @@ $('#f-name').addEventListener('change', () => {
   const brand = lookup.findBrand($('#f-name').value);
   if (!brand) return;
   const filled = applyFields({ brewery: brand.brewery, pref: brand.pref, type: brand.type });
-  const from = brand.source === 'mine' ? '📒 あなたの記録から' : '📖 内蔵辞書から';
+  const from = brand.source === 'mine' ? 'あなたの記録から' : '内蔵辞書から';
   setAssist(filled.length
     ? `${from}入力：${filled.join('・')}${brand.source === 'mine' ? '' : '（参考データです。違っていたら直してください）'}`
     : `${from}：${brand.name}（${[brand.brewery, brand.pref].filter(Boolean).join('・')}）`);
@@ -1003,7 +1010,7 @@ $('#wiki-btn').onclick = async () => {
   const out = $('#wiki-out');
   const btn = $('#wiki-btn');
   btn.disabled = true;
-  setAssist('🌐 Wikipedia を検索中…');
+  setAssist('Wikipedia を検索中…');
   out.innerHTML = '';
   try {
     const page = await lookup.searchWikipedia(name);
@@ -1025,7 +1032,7 @@ $('#wiki-btn').onclick = async () => {
       </div>`;
     $('#wiki-apply')?.addEventListener('click', () => {
       const filled = applyFields(parsed);
-      setAssist(filled.length ? `🌐 Wikipedia から入力：${filled.join('・')}` : '空いている欄がないため、反映しませんでした');
+      setAssist(filled.length ? `Wikipedia から入力：${filled.join('・')}` : '空いている欄がないため、反映しませんでした');
       out.innerHTML = '';
     });
   } catch (err) {
@@ -1079,43 +1086,57 @@ function renderDetail() {
   ].filter(([, v]) => v);
 
   $('#detail').innerHTML = `
-    <img class="detail-img" src="${state.detailUrl}" alt="${esc(displayName(r))}のラベル">
-    <div class="detail-head">
-      <h2>${esc(displayName(r))}${r.fav ? ' <span class="fav-inline">♥</span>' : ''}</h2>
-      <p class="muted">${esc([r.brewery, r.pref].filter(Boolean).join('・'))}</p>
-      <div class="stars big">${stars(avg)}</div>
-      <p class="muted small">${tastings.length}回飲んだ${avg ? `・平均 ★${avg.toFixed(1)}` : ''}</p>
-      ${(r.tags || []).length ? `<div class="chips center">${r.tags.map((t) => `<span class="chip static">#${esc(t)}</span>`).join('')}</div>` : ''}
-    </div>
-    ${r.quick ? '<div class="todo-box"><span>⚡ さっと保存した記録です。銘柄などを入力しておきましょう。</span><button class="btn primary" data-act="edit">詳細を入力</button></div>' : ''}
-    <div class="row center">
-      <button class="btn primary" data-act="retaste">🔁 飲み直しを記録</button>
-      <button class="btn" data-act="card">🖼 カード画像</button>
+    <figure class="detail-photo"><img class="detail-img" src="${state.detailUrl}" alt="${esc(displayName(r))}のラベル"></figure>
+    <header class="detail-head">
+      ${r.type ? `<p class="eyebrow">${esc(r.type)}</p>` : ''}
+      <h2>${esc(displayName(r))}</h2>
+      <p class="maker">${esc([r.brewery, r.pref].filter(Boolean).join(' ／ ')) || '&nbsp;'}</p>
+      <div class="detail-rate">
+        ${stars(avg)}<span class="num">${avg ? avg.toFixed(1) : '—'}</span>
+        <span class="muted">${tastings.length}回</span>
+        ${r.fav ? `<span class="fav-inline" title="お気に入り">${icon('heart')}</span>` : ''}
+      </div>
+      ${(r.tags || []).length ? `<div class="chips">${r.tags.map((t) => `<span class="chip static">#${esc(t)}</span>`).join('')}</div>` : ''}
+    </header>
+    ${r.quick ? `<div class="todo-box"><span>${icon('bolt')}さっと保存した記録です。銘柄などを入力しておきましょう。</span><button class="btn primary" data-act="edit">詳細を入力</button></div>` : ''}
+    <div class="actions">
+      <button class="btn primary" data-act="retaste">${icon('refill')}飲み直しを記録</button>
+      <button class="btn" data-act="card">${icon('frame')}カード画像</button>
     </div>
     <div id="card-preview"></div>
-    ${last?.taste ? `<h3 class="sub-head">最新の味わい（${esc(last.date)}）</h3>${radar([last.taste])}` : ''}
-    ${spec.length ? `<dl class="specs">${spec.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
 
-    <h3 class="sub-head">飲んだ記録</h3>
-    <ol class="timeline">
-      ${tastings.map((t) => `
-        <li>
-          <div class="t-head"><b>${esc(t.date)}</b><span class="stars">${stars(t.rating)}</span></div>
-          ${(t.temps || []).length ? `<div class="chips">${t.temps.map((x) => `<span class="chip static">${esc(x)}</span>`).join('')}</div>` : ''}
-          ${t.place || t.pairing ? `<p class="muted small">${esc([t.place, t.pairing && '料理：' + t.pairing].filter(Boolean).join('　'))}</p>` : ''}
-          ${t.notes ? `<p class="t-notes">${esc(t.notes)}</p>` : ''}
-          <div class="t-actions">
-            <button class="link" data-act="edit-t" data-t="${esc(t.id)}">編集</button>
-            ${tastings.length > 1 ? `<button class="link danger" data-act="del-t" data-t="${esc(t.id)}">削除</button>` : ''}
-          </div>
-        </li>`).join('')}
-    </ol>
+    ${spec.length ? `<section class="block">
+      <h3 class="sub-head">裏ラベル</h3>
+      <dl class="spec">${spec.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+    </section>` : ''}
 
-    <div class="row">
-      <button class="btn" data-act="fav">${r.fav ? '♥ お気に入り' : '♡ お気に入り'}</button>
-      <button class="btn" data-act="share">📤 シェア</button>
-      <button class="btn" data-act="edit">✏️ お酒の情報</button>
-      <button class="btn danger" data-act="del">🗑 削除</button>
+    ${last?.taste ? `<section class="block">
+      <h3 class="sub-head">味わい <small>${esc(last.date)}</small></h3>
+      ${radar([last.taste])}
+    </section>` : ''}
+
+    <section class="block">
+      <h3 class="sub-head">飲んだ記録 <small>${tastings.length}</small></h3>
+      <ol class="timeline">
+        ${tastings.map((t) => `
+          <li>
+            <div class="t-head"><time>${esc(t.date)}</time>${stars(t.rating)}</div>
+            ${(t.temps || []).length ? `<div class="chips">${t.temps.map((x) => `<span class="chip static">${esc(x)}</span>`).join('')}</div>` : ''}
+            ${t.place || t.pairing ? `<p class="muted small">${esc([t.place, t.pairing && '肴：' + t.pairing].filter(Boolean).join('　'))}</p>` : ''}
+            ${t.notes ? `<p class="t-notes">${esc(t.notes)}</p>` : ''}
+            <div class="t-actions">
+              <button class="link" data-act="edit-t" data-t="${esc(t.id)}">編集</button>
+              ${tastings.length > 1 ? `<button class="link danger" data-act="del-t" data-t="${esc(t.id)}">削除</button>` : ''}
+            </div>
+          </li>`).join('')}
+      </ol>
+    </section>
+
+    <div class="actions quiet">
+      <button class="btn" data-act="fav" aria-pressed="${!!r.fav}">${icon('heart')}${r.fav ? 'お気に入り中' : 'お気に入り'}</button>
+      <button class="btn" data-act="share">${icon('send')}シェア</button>
+      <button class="btn" data-act="edit">${icon('edit')}お酒の情報</button>
+      <button class="btn danger" data-act="del">${icon('trash')}削除</button>
     </div>`;
 }
 
@@ -1151,7 +1172,7 @@ $('#detail').onclick = async (e) => {
 
 async function shareRecord(r) {
   const t = latest(r);
-  const text = `${displayName(r)}${r.brewery ? `（${r.brewery}）` : ''} ${stars(avgRating(r))}\n${t?.notes || ''}\n#${profile.appName}`.trim();
+  const text = `${displayName(r)}${r.brewery ? `（${r.brewery}）` : ''} ${starsText(avgRating(r))}\n${t?.notes || ''}\n#${profile.appName}`.trim();
   const file = new File([r.image], `${displayName(r)}.jpg`, { type: 'image/jpeg' });
   try {
     if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: displayName(r), text });
@@ -1176,8 +1197,8 @@ async function showCard(r) {
       <figure class="card-figure">
         <img src="${state.cardUrl}" alt="シェア用のカード画像">
         <figcaption class="row center">
-          <button class="btn primary" data-act="card-share">📤 カードをシェア</button>
-          <button class="btn" data-act="card-save">⬇ 画像を保存</button>
+          <button class="btn primary" data-act="card-share">${icon('send')}カードをシェア</button>
+          <button class="btn" data-act="card-save">${icon('download')}画像を保存</button>
         </figcaption>
       </figure>`;
   } catch (err) {
@@ -1228,7 +1249,7 @@ function renderCompare() {
     ['原料米', (r) => r.rice || '—'],
     ['精米歩合', (r) => (r.polish != null ? r.polish + '%' : '—')],
     ['度数', (r) => (r.abv != null ? r.abv + '%' : '—')],
-    ['平均評価', (r) => (avgRating(r) ? '★' + avgRating(r).toFixed(1) : '—')],
+    ['平均評価', (r) => (avgRating(r) ? avgRating(r).toFixed(1) + ' / 5' : '—')],
     ['飲んだ回数', (r) => `${r.tastings.length}回`],
     ['最後に飲んだ日', (r) => lastDate(r)],
     ['飲み方', (r) => [...new Set(r.tastings.flatMap((t) => t.temps || []))].join('、') || '—'],
@@ -1243,7 +1264,7 @@ function renderCompare() {
         <tbody>${rows.map(([k, f]) => `<tr><th>${k}</th>${rs.map((r) => `<td>${esc(f(r))}</td>`).join('')}</tr>`).join('')}</tbody>
       </table>
     </div>
-    <div class="row"><button class="btn" id="compare-done">選び直す</button></div>`;
+    <div class="row"><button class="btn" id="compare-done">${icon('arrow-left')}選び直す</button></div>`;
   $('#compare-done').onclick = () => history.back();
 }
 
@@ -1330,21 +1351,21 @@ function renderStats() {
     </div>
 
     <div class="panel">
-      <h3>🎲 今日の一本</h3>
+      <h3>今日の一本</h3>
       <p class="muted small">お気に入り・高評価の中からランダムにおすすめします</p>
-      <button id="pick" class="btn primary" ${rs.length ? '' : 'disabled'}>おすすめを引く</button>
+      <button id="pick" class="btn primary" ${rs.length ? '' : 'disabled'}>${icon('dice')}おすすめを引く</button>
     </div>
 
     <div class="panel">
       <div class="panel-head">
-        <h3>📅 ふりかえり</h3>
+        <h3>ふりかえり</h3>
         <select id="review-year" aria-label="年">${years.map((y) => `<option value="${y}" ${y === state.reviewYear ? 'selected' : ''}>${y}年</option>`).join('')}</select>
       </div>
       ${yearReview(state.reviewYear)}
     </div>
 
     <div class="panel">
-      <h3>🗾 都道府県めぐり ${visited}/47</h3>
+      <h3>都道府県めぐり <small>${visited} / 47</small></h3>
       ${prefMap(prefCounts)}
     </div>
 
@@ -1352,19 +1373,19 @@ function renderStats() {
       <h3>あなたの好み</h3>
       ${prof
         ? `<p class="profile">${esc(prof.label)}</p>${radar([prof.avg], 240, 'small')}
-           <p class="muted small">★4以上の ${prof.n} 回の味わい平均から判定（簡易的な目安です）</p>`
-        : '<p class="muted small">★4以上をつけた記録が増えると、好みの傾向を表示します。</p>'}
+           <p class="muted small">評価4以上の ${prof.n} 回の味わい平均から判定（簡易的な目安です）</p>`
+        : '<p class="muted small">評価4以上の記録が増えると、好みの傾向を表示します。</p>'}
     </div>
 
     ${gradeCounts.length ? `<div class="panel"><h3>種類</h3>
       ${gradeCounts.map(([g, n]) => `<div class="bar"><span>${g}</span><i style="width:${(n / maxG) * 100}%"></i><b>${n}</b></div>`).join('')}</div>` : ''}
 
-    ${top.length ? `<div class="panel"><h3>🏆 ベスト3</h3><ol class="best">
+    ${top.length ? `<div class="panel"><h3>ベスト3</h3><ol class="best">
       ${top.map((r) => `<li data-id="${esc(r.id)}"><img src="${thumbUrl(r)}" alt=""><span><b>${esc(displayName(r))}</b><small class="stars">${stars(avgRating(r))}</small></span></li>`).join('')}</ol></div>` : ''}
 
     <div class="panel">
-      <h3>🏅 バッジ ${earnedBadges(rs).length}/${profile.badges.length}</h3>
-      <div class="badges">${profile.badges.map((b) => `<div class="badge${b.test(ctx) ? ' on' : ''}"><span>${b.icon}</span><b>${b.name}</b><small>${b.desc}</small></div>`).join('')}</div>
+      <h3>落款 <small>${earnedBadges(rs).length} / ${profile.badges.length}</small></h3>
+      <div class="badges">${profile.badges.map((b) => `<div class="badge${b.test(ctx) ? ' on' : ''}"><span class="stamp">${b.icon}</span><b>${b.name}</b><small>${b.desc}</small></div>`).join('')}</div>
     </div>`;
 
   $('#pick')?.addEventListener('click', () => {
@@ -1542,7 +1563,7 @@ async function restoreFrom(file) {
     await reload();
     // 戻した直後の状態はバックアップ済みとみなす
     markBackedUp();
-    toast(`🍶 ${data.records.length}本の記録を戻しました。続きからどうぞ`);
+    toast(`${data.records.length}本の記録を戻しました。続きからどうぞ`);
     history.replaceState({ view: 'list' }, '', '#list');
     go('list', false);
   } catch (err) {
@@ -1594,14 +1615,15 @@ async function renderBackupStatus() {
       ? `前回のバックアップ：${new Date(last.at).toLocaleDateString('ja-JP')}（${daysSince(last.at)}日前・${last.count}本）`
       : 'まだバックアップしていません',
     persisted
-      ? '🔒 この端末のデータは、ブラウザに保護されています（容量不足などで自動的に消されにくい状態）'
-      : '⚠️ この端末のデータは、容量不足や長期間使わないときにブラウザが消すことがあります。ホーム画面に追加して使い、ときどきバックアップしてください',
+      ? '保護中：この端末のデータは、ブラウザに保護されています（容量不足などで自動的に消されにくい状態）'
+      : '注意：この端末のデータは、容量不足や長期間使わないときにブラウザが消すことがあります。ホーム画面に追加して使い、ときどきバックアップしてください',
   ];
-  $('#backup-status').innerHTML = lines.map((l) => `<span>${esc(l)}</span>`).join('');
+  $('#backup-status').innerHTML = lines.map((l, i) => `<span class="${i === 1 ? (persisted ? 'ok' : 'warn') : ''}">${esc(l)}</span>`).join('');
 }
 
 // ---------------------------------------------------------------- init
 (async function init() {
+  hydrateIcons();
   applySettings();
   buildForm();
   navigator.storage?.persist?.();

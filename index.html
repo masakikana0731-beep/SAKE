@@ -5,19 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>酒ラベル帳</title>
   <meta name="description" content="日本酒のラベルを撮影・補正・記録して楽しむアプリ">
-  <meta name="theme-color" content="#12151f">
+  <meta name="theme-color" content="#0e0e0d">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="icon" href="icons/favicon-64.png" type="image/png" sizes="64x64">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@500;700;900&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="appbar">
-    <h1>🍶 酒ラベル帳</h1>
-    <span id="count" class="muted"></span>
+    <h1 class="brand"><span class="seal">酒</span>酒ラベル帳</h1>
+    <span id="count" class="count"></span>
   </header>
 
   <main>
@@ -27,7 +30,7 @@
         <p id="backup-banner-msg"></p>
         <div class="row tight">
           <button id="banner-later" class="btn ghost">あとで</button>
-          <button id="banner-backup" class="btn primary">📤 バックアップする</button>
+          <button id="banner-backup" class="btn primary"><i data-icon="send"></i>バックアップする</button>
         </div>
       </div>
       <div class="toolbar">
@@ -41,8 +44,8 @@
             <option value="count">飲んだ回数順</option>
             <option value="name">名前順</option>
           </select>
-          <button id="fav-only" class="chip" aria-pressed="false" title="お気に入りのみ">♥</button>
-          <button id="compare-mode" class="chip" aria-pressed="false">比べる</button>
+          <button id="fav-only" class="chip icon-only" aria-pressed="false" aria-label="お気に入りのみ" title="お気に入りのみ"><i data-icon="heart"></i></button>
+          <button id="compare-mode" class="chip" aria-pressed="false"><i data-icon="compare"></i>比べる</button>
         </div>
         <p id="list-filter-note" class="muted small" hidden></p>
       </div>
@@ -60,19 +63,19 @@
         <video id="video" playsinline muted autoplay></video>
         <div class="guide"><span>ラベルを枠に合わせて</span></div>
         <p id="cam-msg" class="cam-msg"></p>
-        <button id="torch" class="torch" hidden aria-label="ライト">🔦</button>
+        <button id="torch" class="torch" hidden aria-label="ライト"><i data-icon="flash"></i></button>
       </div>
       <div class="cam-controls">
-        <label class="btn ghost">🖼 写真を選ぶ<input type="file" id="file-pick" accept="image/*" class="vh"></label>
+        <label class="btn ghost"><i data-icon="image"></i>写真を選ぶ<input type="file" id="file-pick" accept="image/*" class="vh"></label>
         <button id="shutter" class="shutter" aria-label="撮影" disabled></button>
-        <label class="btn ghost">📷 カメラアプリ<input type="file" id="file-cam" accept="image/*" capture="environment" class="vh"></label>
+        <label class="btn ghost"><i data-icon="camera"></i>カメラアプリ<input type="file" id="file-cam" accept="image/*" capture="environment" class="vh"></label>
       </div>
-      <p class="sample-row"><button id="sample-btn" class="btn ghost">🧪 サンプル画像で試す</button></p>
+      <p class="sample-row"><button id="sample-btn" class="btn ghost"><i data-icon="flask"></i>サンプル画像で試す</button></p>
     </section>
 
     <!-- 補正① 四隅 -->
     <section id="view-crop" class="view" hidden>
-      <h2 class="step">① ラベルの四隅を合わせる</h2>
+      <h2 class="step"><span class="step-no">壱</span>ラベルの四隅を合わせる</h2>
       <p id="crop-hint" class="hint">丸い点をドラッグして、ラベルの角に合わせてください（台形補正されます）</p>
       <div class="stage-wrap">
         <div class="stage">
@@ -82,15 +85,15 @@
         </div>
       </div>
       <div class="row">
-        <button id="crop-auto" class="btn">✨ 自動で合わせる</button>
-        <button id="crop-full" class="btn">画像全体</button>
-        <button id="crop-next" class="btn primary">補正へ →</button>
+        <button id="crop-auto" class="btn"><i data-icon="wand"></i>自動で合わせる</button>
+        <button id="crop-full" class="btn"><i data-icon="expand"></i>画像全体</button>
+        <button id="crop-next" class="btn primary">補正へ<i data-icon="arrow-right"></i></button>
       </div>
     </section>
 
     <!-- 補正② 色 -->
     <section id="view-adjust" class="view" hidden>
-      <h2 class="step">② 色と明るさを整える</h2>
+      <h2 class="step"><span class="step-no">弐</span>色と明るさを整える</h2>
       <div class="stage-wrap"><canvas id="adj-canvas" class="adj-canvas"></canvas></div>
       <div class="panel">
         <label class="check"><input type="checkbox" id="adj-auto" checked> 自動補正（ホワイトバランス・コントラスト）</label>
@@ -100,21 +103,21 @@
         <label class="slider">彩度<input type="range" id="adj-sat" min="-50" max="50" value="0"></label>
       </div>
       <div class="row">
-        <button id="adj-back" class="btn">← 四隅</button>
-        <button id="adj-rotate" class="btn">⟳ 90°</button>
-        <button id="adj-orig" class="btn">元画像</button>
-        <button id="adj-next" class="btn primary">記録へ →</button>
+        <button id="adj-back" class="btn"><i data-icon="arrow-left"></i>四隅</button>
+        <button id="adj-rotate" class="btn"><i data-icon="rotate"></i>90°</button>
+        <button id="adj-orig" class="btn"><i data-icon="eye"></i>元画像</button>
+        <button id="adj-next" class="btn primary">記録へ<i data-icon="arrow-right"></i></button>
       </div>
     </section>
 
     <!-- 記録フォーム（新規／お酒の情報の編集／飲んだ記録の追加・編集を切り替える） -->
     <section id="view-form" class="view" hidden>
-      <h2 id="form-title" class="step">③ 記録する</h2>
+      <h2 id="form-title" class="step">記録する</h2>
       <form id="form" autocomplete="off">
         <div id="bottle-fields" class="fields">
           <img id="form-img" class="form-img" alt="ラベル画像">
           <div class="ocr">
-            <button type="button" id="ocr-btn" class="btn">🔍 ラベルの文字を読み取る（β）</button>
+            <button type="button" id="ocr-btn" class="btn"><i data-icon="search"></i>ラベルの文字を読み取る<small class="beta">β</small></button>
             <p id="ocr-status" class="muted small"></p>
             <div id="ocr-out" class="chips"></div>
           </div>
@@ -123,8 +126,8 @@
           <datalist id="brand-list"></datalist>
           <div class="assist">
             <div class="row tight">
-              <button type="button" id="wiki-btn" class="btn" disabled>🌐 ネットで調べる</button>
-              <a id="google-link" class="btn ghost disabled" target="_blank" rel="noopener">Googleで検索 ↗</a>
+              <button type="button" id="wiki-btn" class="btn" disabled><i data-icon="globe"></i>ネットで調べる</button>
+              <a id="google-link" class="btn ghost disabled" target="_blank" rel="noopener">Googleで検索<i data-icon="external"></i></a>
             </div>
             <p id="assist-status" class="muted small"></p>
             <div id="wiki-out"></div>
@@ -147,7 +150,7 @@
             <div id="tag-chips" class="chips"></div>
             <input id="f-tag-new" placeholder="新しいタグを入力して Enter">
           </fieldset>
-          <label class="check"><input type="checkbox" id="f-fav"> ♥ また飲みたい（お気に入り）</label>
+          <label class="check"><input type="checkbox" id="f-fav"> また飲みたい（お気に入り）</label>
         </div>
 
         <div id="tasting-fields" class="fields">
@@ -174,8 +177,8 @@
         </div>
 
         <div class="row sticky">
-          <button type="button" id="form-cancel" class="btn">← 戻る</button>
-          <button type="button" id="form-quick" class="btn">⚡ さっと保存</button>
+          <button type="button" id="form-cancel" class="btn"><i data-icon="arrow-left"></i>戻る</button>
+          <button type="button" id="form-quick" class="btn"><i data-icon="bolt"></i>さっと保存</button>
           <button type="submit" class="btn primary">保存</button>
         </div>
       </form>
@@ -218,14 +221,14 @@
         <p id="backup-status" class="backup-status"></p>
         <p class="muted small">記録と写真を1つのファイルにまとめます。LINE の自分だけのトークや Keep メモに送っておけば、機種変更やデータが消えたときも、そのファイルを読み込むだけで続きから再開できます。</p>
         <div class="row">
-          <button id="backup-share" class="btn primary">📤 LINEなどに送る</button>
-          <button id="backup-save" class="btn">⬇ ファイルに保存</button>
-          <label class="btn">⬆ バックアップから再開<input type="file" class="vh restore-input" accept=".txt,.json,text/plain,application/json"></label>
+          <button id="backup-share" class="btn primary"><i data-icon="send"></i>LINEなどに送る</button>
+          <button id="backup-save" class="btn"><i data-icon="download"></i>ファイルに保存</button>
+          <label class="btn"><i data-icon="upload"></i>バックアップから再開<input type="file" class="vh restore-input" accept=".txt,.json,text/plain,application/json"></label>
         </div>
         <details class="howto">
           <summary>LINE に保存する方法</summary>
           <ol>
-            <li>「📤 LINEなどに送る」を押します。</li>
+            <li>「LINEなどに送る」を押します。</li>
             <li>出てきた一覧から <b>LINE</b> を選びます。</li>
             <li>送り先に、自分だけのトーク（自分1人のグループ）か <b>Keep メモ</b> を選んで送信します。</li>
           </ol>
@@ -235,7 +238,7 @@
           <summary>バックアップから再開する方法</summary>
           <ol>
             <li>LINE で送ったバックアップファイルを開き、<b>スマホに保存</b>します（iPhone は共有ボタン →「"ファイル"に保存」、Android は「保存」）。</li>
-            <li>このアプリで「⬆ バックアップから再開」を押し、保存したファイル（sake-backup-….txt）を選びます。</li>
+            <li>このアプリで「バックアップから再開」を押し、保存したファイル（sake-backup-….txt）を選びます。</li>
             <li>内容を確認して「再開する」を押すと、記録と写真が戻ります。</li>
           </ol>
           <p class="muted small">同じ記録は上書きされ、それ以外の記録はそのまま残ります。</p>
@@ -246,7 +249,7 @@
         <h3>データ</h3>
         <p id="storage" class="muted small"></p>
         <div class="row">
-          <button id="shrink" class="btn">🗜 写真を軽くする</button>
+          <button id="shrink" class="btn"><i data-icon="compress"></i>写真を軽くする</button>
         </div>
       </div>
 
@@ -255,18 +258,18 @@
   </main>
 
   <nav class="tabbar">
-    <button class="tab" data-view="list">📚<span>コレクション</span></button>
-    <button class="tab capture" data-view="capture">＋<span>撮影</span></button>
-    <button class="tab" data-view="stats">🏅<span>酒歴</span></button>
+    <button class="tab" data-view="list"><i data-icon="collection"></i><span>コレクション</span></button>
+    <button class="tab capture" data-view="capture"><span class="shutter-tab"><i data-icon="camera"></i></span><span>撮影</span></button>
+    <button class="tab" data-view="stats"><i data-icon="journal"></i><span>酒歴</span></button>
   </nav>
 
   <!-- 年齢確認・はじめての案内 -->
   <div id="gate" class="gate" hidden>
     <div class="gate-box">
       <div id="gate-age">
-        <p class="big-emoji">🍶</p>
-        <h2>酒ラベル帳へようこそ</h2>
-        <p>このアプリはお酒の記録用です。<br>あなたは20歳以上ですか？</p>
+        <div class="gate-title"><span class="seal big">酒</span><h2>酒ラベル帳</h2></div>
+        <p class="gate-lead">撮る。整える。書き留める。<br>日本酒のラベルを集める帳面です。</p>
+        <p>あなたは20歳以上ですか？</p>
         <div class="row center">
           <button id="age-no" class="btn">いいえ</button>
           <button id="age-yes" class="btn primary">はい、20歳以上です</button>
@@ -274,8 +277,7 @@
         <p class="notice">お酒は20歳になってから。飲酒運転は法律で禁止されています。</p>
       </div>
       <div id="gate-under" hidden>
-        <p class="big-emoji">🙇</p>
-        <h2>20歳になってからご利用ください</h2>
+                <h2>20歳になってからご利用ください</h2>
         <p>このアプリはお酒の記録を目的としているため、20歳未満の方はご利用いただけません。</p>
       </div>
       <div id="gate-intro" hidden>

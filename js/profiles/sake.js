@@ -52,21 +52,21 @@ export default {
 
   // ctx = { bottles, tastings, prefs: Set }
   badges: [
-    { icon: '🍶', name: 'はじめの一本', desc: '最初の1本を記録', test: (c) => c.bottles.length >= 1 },
-    { icon: '🔟', name: '十本達成', desc: '10本記録', test: (c) => c.bottles.length >= 10 },
-    { icon: '🏮', name: '五十本の酒豪', desc: '50本記録', test: (c) => c.bottles.length >= 50 },
-    { icon: '🏯', name: '百本斬り', desc: '100本記録', test: (c) => c.bottles.length >= 100 },
-    { icon: '🗾', name: '五県めぐり', desc: '5都道府県のお酒', test: (c) => c.prefs.size >= 5 },
-    { icon: '🚄', name: '日本半周', desc: '24都道府県のお酒', test: (c) => c.prefs.size >= 24 },
-    { icon: '👑', name: '全国制覇', desc: '47都道府県すべて', test: (c) => c.prefs.size >= 47 },
-    { icon: '♨️', name: '燗酒デビュー', desc: '燗で飲んだ記録', test: (c) => tastingsOf(c).some((t) => (t.temps || []).some((x) => x.includes('燗'))) },
-    { icon: '⭐', name: '運命の一本', desc: '★5をつけた', test: (c) => tastingsOf(c).some((t) => t.rating === 5) },
-    { icon: '💎', name: '大吟醸の誘惑', desc: '大吟醸を記録', test: (c) => c.bottles.some((b) => (b.type || '').includes('大吟醸')) },
-    { icon: '🎖', name: '特定名称コンプリート', desc: '8種類の特定名称を制覇', test: (c) => GRADES.every((g) => c.bottles.some((b) => b.type === g)) },
-    { icon: '🏭', name: '蔵推し', desc: '同じ蔵を3本', test: (c) => Math.max(0, ...Object.values(c.bottles.reduce((m, b) => (b.brewery ? { ...m, [b.brewery]: (m[b.brewery] || 0) + 1 } : m), {}))) >= 3 },
-    { icon: '🍽', name: 'ペアリング上手', desc: '料理を5回記録', test: (c) => tastingsOf(c).filter((t) => t.pairing).length >= 5 },
-    { icon: '🔁', name: '飲み直し名人', desc: '同じお酒を3回記録', test: (c) => c.bottles.some((b) => (b.tastings || []).length >= 3) },
-    { icon: '🌡', name: '冷やから燗まで', desc: '同じお酒を冷やと燗で', test: (c) => c.bottles.some((b) => {
+    { icon: '初', name: 'はじめの一本', desc: '最初の1本を記録', test: (c) => c.bottles.length >= 1 },
+    { icon: '十', name: '十本達成', desc: '10本記録', test: (c) => c.bottles.length >= 10 },
+    { icon: '五十', name: '五十本の酒豪', desc: '50本記録', test: (c) => c.bottles.length >= 50 },
+    { icon: '百', name: '百本斬り', desc: '100本記録', test: (c) => c.bottles.length >= 100 },
+    { icon: '五県', name: '五県めぐり', desc: '5都道府県のお酒', test: (c) => c.prefs.size >= 5 },
+    { icon: '半周', name: '日本半周', desc: '24都道府県のお酒', test: (c) => c.prefs.size >= 24 },
+    { icon: '制覇', name: '全国制覇', desc: '47都道府県すべて', test: (c) => c.prefs.size >= 47 },
+    { icon: '燗', name: '燗酒デビュー', desc: '燗で飲んだ記録', test: (c) => tastingsOf(c).some((t) => (t.temps || []).some((x) => x.includes('燗'))) },
+    { icon: '運命', name: '運命の一本', desc: '評価5をつけた', test: (c) => tastingsOf(c).some((t) => t.rating === 5) },
+    { icon: '吟', name: '大吟醸の誘惑', desc: '大吟醸を記録', test: (c) => c.bottles.some((b) => (b.type || '').includes('大吟醸')) },
+    { icon: '八名', name: '特定名称コンプリート', desc: '8種類の特定名称を制覇', test: (c) => GRADES.every((g) => c.bottles.some((b) => b.type === g)) },
+    { icon: '蔵', name: '蔵推し', desc: '同じ蔵を3本', test: (c) => Math.max(0, ...Object.values(c.bottles.reduce((m, b) => (b.brewery ? { ...m, [b.brewery]: (m[b.brewery] || 0) + 1 } : m), {}))) >= 3 },
+    { icon: '肴', name: 'ペアリング上手', desc: '料理を5回記録', test: (c) => tastingsOf(c).filter((t) => t.pairing).length >= 5 },
+    { icon: '再', name: '飲み直し名人', desc: '同じお酒を3回記録', test: (c) => c.bottles.some((b) => (b.tastings || []).length >= 3) },
+    { icon: '冷燗', name: '冷やから燗まで', desc: '同じお酒を冷やと燗で', test: (c) => c.bottles.some((b) => {
       const temps = (b.tastings || []).flatMap((t) => t.temps || []);
       return temps.some((x) => x.includes('燗')) && temps.some((x) => /冷え|ロック/.test(x));
     }) },

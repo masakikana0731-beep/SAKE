@@ -2,9 +2,10 @@
 import { avgRating, latest, displayName } from './model.js';
 
 const W = 1080, H = 1350;
-const C = { bg: '#12151f', panel: '#1c2130', line: '#343b52', text: '#f3eee2', muted: '#9aa3b5', gold: '#d9a441' };
-const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic", system-ui, sans-serif';
-const SERIF = '"Hiragino Mincho ProN", "Noto Serif JP", "Yu Mincho", serif';
+const C = { bg: '#0e0e0d', panel: '#161614', line: '#3a3732', text: '#ecebe5', muted: '#918d84', gold: '#d44a32', ink: '#fff8f3' };
+const FONT = '"Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif';
+const MONO = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
+const SERIF = '"Zen Old Mincho", "Hiragino Mincho ProN", "Noto Serif JP", "Yu Mincho", serif';
 
 async function loadBitmap(blob) {
   try {
@@ -54,7 +55,7 @@ function radar(ctx, cx, cy, R, axes, taste) {
   ctx.beginPath();
   axes.forEach((a, i) => ctx[i ? 'lineTo' : 'moveTo'](...pt(i, taste[a.key] ?? 0)));
   ctx.closePath();
-  ctx.fillStyle = 'rgba(217,164,65,.35)';
+  ctx.fillStyle = 'rgba(212,74,50,.18)';
   ctx.fill();
   ctx.strokeStyle = C.gold;
   ctx.lineWidth = 4;
@@ -68,6 +69,13 @@ function radar(ctx, cx, cy, R, axes, taste) {
 
 /** record（お酒1本）から PNG の Blob を作る */
 export async function makeCard(record, profile) {
+  // 画面と同じ書体で描けるよう、使う文字のフォントを先に読み込む（失敗しても代わりの書体で描く）
+  const sample = `${displayName(record)}${record.brewery || ''}${record.pref || ''}${record.type || ''}${profile.appName}香り甘み酸味旨味キレコク`;
+  await Promise.all([
+    document.fonts?.load(`900 76px "Zen Old Mincho"`, sample),
+    document.fonts?.load(`500 34px "Zen Kaku Gothic New"`, sample + (latest(record)?.notes || '')),
+    document.fonts?.load(`500 30px "IBM Plex Mono"`, '0123456789%./'),
+  ]).catch(() => {});
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
@@ -99,10 +107,31 @@ export async function makeCard(record, profile) {
   ctx.font = `500 34px ${FONT}`;
   ctx.fillText([record.brewery, record.pref, record.type].filter(Boolean).join('　'), 60, 925);
 
-  const r = Math.round(avgRating(record));
-  ctx.fillStyle = C.gold;
-  ctx.font = `48px ${FONT}`;
-  ctx.fillText('★'.repeat(r) + '☆'.repeat(5 - r), 60, 1000);
+  // 評価：5つの点
+  const v = Math.round(avgRating(record) * 2) / 2;
+  for (let i = 0; i < 5; i++) {
+    const x = 74 + i * 40, y = 986;
+    ctx.beginPath();
+    ctx.arc(x, y, 12, 0, Math.PI * 2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = v > i ? C.gold : C.line;
+    ctx.stroke();
+    if (v >= i + 1) {
+      ctx.fillStyle = C.gold;
+      ctx.fill();
+    } else if (v >= i + 0.5) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = C.gold;
+      ctx.fillRect(x - 12, y - 12, 12, 24);
+      ctx.restore();
+    }
+  }
+  if (v) {
+    ctx.fillStyle = C.text;
+    ctx.font = `500 34px ${MONO}`;
+    ctx.fillText(v.toFixed(1), 290, 998);
+  }
 
   const spec = [
     record.polish != null ? `精米歩合 ${record.polish}%` : '',
@@ -111,7 +140,7 @@ export async function makeCard(record, profile) {
     (t?.temps || []).join('・'),
   ].filter(Boolean).join('　');
   ctx.fillStyle = C.muted;
-  ctx.font = `500 30px ${FONT}`;
+  ctx.font = `400 28px ${MONO}`;
   ctx.fillText(spec.length > 34 ? spec.slice(0, 34) + '…' : spec, 60, 1055);
 
   if (t?.notes) {
@@ -126,13 +155,27 @@ export async function makeCard(record, profile) {
   ctx.moveTo(60, H - 90);
   ctx.lineTo(W - 60, H - 90);
   ctx.stroke();
+  // 落款
+  ctx.save();
+  ctx.translate(82, H - 52);
+  ctx.rotate(-0.07);
   ctx.fillStyle = C.gold;
-  ctx.font = `700 30px ${FONT}`;
-  ctx.fillText(`#${profile.appName}`, 60, H - 45);
+  ctx.fillRect(-22, -22, 44, 44);
+  ctx.fillStyle = C.ink;
+  ctx.font = `900 30px ${SERIF}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('酒', 0, 2);
+  ctx.restore();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = C.text;
+  ctx.font = `700 30px ${SERIF}`;
+  ctx.fillText(profile.appName, 124, H - 41);
   ctx.textAlign = 'right';
   ctx.fillStyle = C.muted;
-  ctx.font = `500 28px ${FONT}`;
-  ctx.fillText(t?.date || '', W - 60, H - 45);
+  ctx.font = `400 26px ${MONO}`;
+  ctx.fillText(t?.date || '', W - 60, H - 43);
 
   return await new Promise((resolve) => c.toBlob(resolve, 'image/png'));
 }
