@@ -22,6 +22,13 @@
   <main>
     <!-- コレクション -->
     <section id="view-list" class="view">
+      <div id="backup-banner" class="banner" hidden>
+        <p id="backup-banner-msg"></p>
+        <div class="row tight">
+          <button id="banner-later" class="btn ghost">あとで</button>
+          <button id="banner-backup" class="btn primary">📤 バックアップする</button>
+        </div>
+      </div>
       <div class="toolbar">
         <input id="q" type="search" placeholder="銘柄・酒蔵・メモ・タグで検索">
         <div class="toolbar-row">
@@ -205,12 +212,39 @@
         <div class="row"><button id="show-intro" class="btn">使い方をもう一度見る</button></div>
       </div>
 
+      <div class="panel" id="backup">
+        <h3>バックアップ</h3>
+        <p id="backup-status" class="backup-status"></p>
+        <p class="muted small">記録と写真を1つのファイルにまとめます。LINE の自分だけのトークや Keep メモに送っておけば、機種変更やデータが消えたときも、そのファイルを読み込むだけで続きから再開できます。</p>
+        <div class="row">
+          <button id="backup-share" class="btn primary">📤 LINEなどに送る</button>
+          <button id="backup-save" class="btn">⬇ ファイルに保存</button>
+          <label class="btn">⬆ バックアップから再開<input type="file" class="vh restore-input" accept=".txt,.json,text/plain,application/json"></label>
+        </div>
+        <details class="howto">
+          <summary>LINE に保存する方法</summary>
+          <ol>
+            <li>「📤 LINEなどに送る」を押します。</li>
+            <li>出てきた一覧から <b>LINE</b> を選びます。</li>
+            <li>送り先に、自分だけのトーク（自分1人のグループ）か <b>Keep メモ</b> を選んで送信します。</li>
+          </ol>
+          <p class="muted small">LINE が一覧に出ないときは「ファイルに保存」で保存してから、LINE のトークでファイルを添付して送ってください。</p>
+        </details>
+        <details class="howto">
+          <summary>バックアップから再開する方法</summary>
+          <ol>
+            <li>LINE で送ったバックアップファイルを開き、<b>スマホに保存</b>します（iPhone は共有ボタン →「"ファイル"に保存」、Android は「保存」）。</li>
+            <li>このアプリで「⬆ バックアップから再開」を押し、保存したファイル（sake-backup-….txt）を選びます。</li>
+            <li>内容を確認して「再開する」を押すと、記録と写真が戻ります。</li>
+          </ol>
+          <p class="muted small">同じ記録は上書きされ、それ以外の記録はそのまま残ります。</p>
+        </details>
+      </div>
+
       <div class="panel">
         <h3>データ</h3>
         <p id="storage" class="muted small"></p>
         <div class="row">
-          <button id="export" class="btn">⬇ バックアップ</button>
-          <label class="btn">⬆ 復元<input type="file" id="import" accept="application/json,.json" class="vh"></label>
           <button id="shrink" class="btn">🗜 写真を軽くする</button>
         </div>
       </div>

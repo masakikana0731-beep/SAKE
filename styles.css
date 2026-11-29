@@ -436,3 +436,18 @@ label.btn { position: relative; }
 .dots i.on { background: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+/* バックアップ */
+.banner {
+  display: grid; gap: 8px; margin-bottom: 12px; padding: 12px 14px; border-radius: 12px; font-size: 13.5px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface)); border: 1px solid var(--accent);
+}
+.banner p { margin: 0; }
+.banner .row { justify-content: flex-end; }
+.backup-status { display: grid; gap: 4px; margin: 0 0 8px; font-size: 13px; }
+.howto { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; font-size: 13.5px; }
+.howto summary { cursor: pointer; font-weight: 700; color: var(--accent); }
+.howto ol { margin: 8px 0; padding-left: 1.4em; display: grid; gap: 4px; }
+.howto p { margin: 0; }
+.resume { margin-top: 20px; display: grid; gap: 8px; justify-items: center; }
+#backup .row .primary { margin-left: 0; }

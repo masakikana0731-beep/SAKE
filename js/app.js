@@ -307,8 +307,13 @@ function renderList() {
   empty.hidden = list.length > 0;
   empty.innerHTML = state.records.length
     ? '<p class="big-emoji">🔍</p><p>条件に合うお酒がありません。</p>'
-    : '<p class="big-emoji">🍶</p><p>まだ記録がありません。<br>下の <b>＋撮影</b> からラベルを撮ってみましょう。</p>';
+    : `<p class="big-emoji">🍶</p><p>まだ記録がありません。<br>下の <b>＋撮影</b> からラベルを撮ってみましょう。</p>
+       <div class="resume">
+         <p class="muted small">以前の記録をバックアップしてある場合は、そのファイルを読み込むと続きから再開できます。</p>
+         <label class="btn">⬆ バックアップから再開<input type="file" class="vh restore-input" accept=".txt,.json,text/plain,application/json"></label>
+       </div>`;
   updateCompareBar();
+  updateBackupBanner();
 }
 
 function updateCompareBar() {
@@ -1376,6 +1381,7 @@ function renderStats() {
     if (e.key === 'Enter') openPref(e.target);
   });
 
+  renderBackupStatus();
   navigator.storage?.estimate?.().then(({ usage, quota }) => {
     const photos = rs.reduce((n, r) => n + (r.image?.size || 0) + (r.thumb?.size || 0), 0);
     const per = rs.length ? Math.round(photos / rs.length / 1024) : 0;
@@ -1413,48 +1419,171 @@ $('#shrink').onclick = async () => {
   }
 };
 
-// ---------------------------------------------------------------- backup
+// ---------------------------------------------------------------- バックアップ（LINE などに送る）・再開
+// Chrome の共有機能は .json を共有できないため、中身は JSON のまま .txt で書き出す
+const BACKUP_APP = 'sake-label-book';
+const BACKUP_REMIND_DAYS = 14;
+
 const blobToDataUrl = (b) => new Promise((resolve) => {
   const fr = new FileReader();
   fr.onload = () => resolve(fr.result);
   fr.readAsDataURL(b);
 });
 
-$('#export').onclick = async () => {
+const daysSince = (t) => Math.floor((Date.now() - t) / 86400000);
+const lastBackup = () => store.get('lastBackup');   // { at, count, tastings }
+const tastingCount = () => allTastings(state.records).length;
+
+async function buildBackup() {
+  const out = [];
+  for (const r of state.records) out.push({ ...r, image: await blobToDataUrl(r.image), thumb: r.thumb ? await blobToDataUrl(r.thumb) : null });
+  const json = JSON.stringify({
+    app: BACKUP_APP, profile: profile.id, version: 2, exportedAt: new Date().toISOString(),
+    count: out.length, records: out,
+  });
+  const name = `sake-backup-${today()}.txt`;
+  return { file: new File([json], name, { type: 'text/plain' }), name };
+}
+
+function markBackedUp() {
+  store.set('lastBackup', { at: Date.now(), count: state.records.length, tastings: tastingCount() });
+  store.set('backupSnooze', 0);
+  renderBackupStatus();
+  updateBackupBanner();
+}
+
+async function backupShare() {
+  if (!state.records.length) {
+    toast('まだ記録がありません');
+    return;
+  }
   busy(true, 'バックアップを作成中…');
+  let built;
   try {
-    const out = [];
-    for (const r of state.records) out.push({ ...r, image: await blobToDataUrl(r.image), thumb: r.thumb ? await blobToDataUrl(r.thumb) : null });
-    const blob = new Blob([JSON.stringify({ app: 'sake-label-book', profile: profile.id, version: 2, records: out })], { type: 'application/json' });
-    await saveFile(blob, `sake-label-book-${today()}.json`);
+    built = await buildBackup();
   } finally {
     busy(false);
   }
-};
+  const { file, name } = built;
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: `${profile.appName}のバックアップ`, text: `${profile.appName}のバックアップ（${today()}・${state.records.length}本）` });
+      markBackedUp();
+      toast('バックアップを送りました。LINE で届いたか確認してください');
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        toast('共有できませんでした。ファイルに保存します');
+        await saveFile(file, name);
+        markBackedUp();
+      }
+    }
+    return;
+  }
+  // 共有に対応していない環境ではファイルとして保存し、LINE で添付してもらう
+  await saveFile(file, name);
+  markBackedUp();
+  toast('ファイルに保存しました。LINE のトークで添付して送ってください');
+}
 
-$('#import').onchange = async (e) => {
-  const f = e.target.files[0];
-  e.target.value = '';
-  if (!f) return;
-  busy(true, '復元中…');
+async function backupSave() {
+  if (!state.records.length) {
+    toast('まだ記録がありません');
+    return;
+  }
+  busy(true, 'バックアップを作成中…');
   try {
-    const data = JSON.parse(await f.text());
-    if (!Array.isArray(data.records)) throw new Error('形式が違います');
+    const { file, name } = await buildBackup();
+    await saveFile(file, name);
+    markBackedUp();
+  } finally {
+    busy(false);
+  }
+}
+
+async function restoreFrom(file) {
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    toast('このファイルは読み込めません。酒ラベル帳のバックアップ（sake-backup-….txt）を選んでください');
+    return;
+  }
+  if (!Array.isArray(data.records) || (data.app && data.app !== BACKUP_APP)) {
+    toast('酒ラベル帳のバックアップではないようです');
+    return;
+  }
+  const when = data.exportedAt ? new Date(data.exportedAt).toLocaleDateString('ja-JP') : '日付不明';
+  const ok = await ask(`${when} のバックアップ（${data.records.length}本）から再開します。同じ記録は上書きされ、それ以外の記録はそのまま残ります。`, '再開する');
+  if (!ok) return;
+  busy(true, '記録を戻しています…');
+  try {
     for (const r of data.records) {
       r.image = await (await fetch(r.image)).blob();
       r.thumb = r.thumb ? await (await fetch(r.thumb)).blob() : null;
       migrate(r);
       await db.put(r);
+      lookup.learn(r);
     }
     await reload();
-    renderStats();
-    toast(`${data.records.length} 件を復元しました`);
+    // 戻した直後の状態はバックアップ済みとみなす
+    markBackedUp();
+    toast(`🍶 ${data.records.length}本の記録を戻しました。続きからどうぞ`);
+    history.replaceState({ view: 'list' }, '', '#list');
+    go('list', false);
   } catch (err) {
-    toast('復元に失敗しました：' + err.message);
+    console.error(err);
+    toast('戻す途中で失敗しました。もう一度お試しください');
   } finally {
     busy(false);
   }
+}
+
+document.addEventListener('change', (e) => {
+  if (!e.target.classList?.contains('restore-input')) return;
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) restoreFrom(f);
+});
+$('#backup-share').onclick = backupShare;
+$('#backup-save').onclick = backupSave;
+$('#banner-backup').onclick = backupShare;
+$('#banner-later').onclick = () => {
+  store.set('backupSnooze', Date.now());
+  updateBackupBanner();
 };
+
+/** 一覧の上に出すお知らせ：未バックアップで3本以上、または前回から14日以上たって記録が増えたとき */
+function backupNeed() {
+  const n = state.records.length;
+  if (!n) return null;
+  const last = lastBackup();
+  if (!last) return n >= 3 ? `まだバックアップしていません（${n}本）。LINE に送っておくと、スマホを替えても続きから使えます。` : null;
+  const added = tastingCount() - (last.tastings || 0);
+  const days = daysSince(last.at);
+  if (days >= BACKUP_REMIND_DAYS && added > 0) return `前回のバックアップから${days}日たち、${added}件の記録が増えました。`;
+  return null;
+}
+
+function updateBackupBanner() {
+  const msg = backupNeed();
+  const snoozed = daysSince(store.get('backupSnooze', 0) || 0) < 3;
+  $('#backup-banner').hidden = !msg || snoozed;
+  $('#backup-banner-msg').textContent = msg || '';
+}
+
+async function renderBackupStatus() {
+  const last = lastBackup();
+  const persisted = await navigator.storage?.persisted?.().catch(() => false);
+  const lines = [
+    last
+      ? `前回のバックアップ：${new Date(last.at).toLocaleDateString('ja-JP')}（${daysSince(last.at)}日前・${last.count}本）`
+      : 'まだバックアップしていません',
+    persisted
+      ? '🔒 この端末のデータは、ブラウザに保護されています（容量不足などで自動的に消されにくい状態）'
+      : '⚠️ この端末のデータは、容量不足や長期間使わないときにブラウザが消すことがあります。ホーム画面に追加して使い、ときどきバックアップしてください',
+  ];
+  $('#backup-status').innerHTML = lines.map((l) => `<span>${esc(l)}</span>`).join('');
+}
 
 // ---------------------------------------------------------------- init
 (async function init() {
