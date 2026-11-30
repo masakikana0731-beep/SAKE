@@ -55,9 +55,11 @@ async function drawLabel(b) {
   c.height = 800;
   const ctx = c.getContext('2d');
   const serif = '"Zen Old Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif';
-  try {
-    await document.fonts?.load(`900 150px "Zen Old Mincho"`, name + type + brewery + '酒');
-  } catch {}
+  // 書体の読み込みが遅い・できない環境でも止まらないよう、少し待ってだめなら代わりの書体で描く
+  await Promise.race([
+    document.fonts?.load(`900 150px "Zen Old Mincho"`, name + type + brewery + '酒').catch(() => {}),
+    new Promise((r) => setTimeout(r, 1500)),
+  ]);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 600, 800);
   // 和紙っぽいむら
@@ -134,11 +136,7 @@ async function clearAll() {
 
 /** まだ入れていなければ（かつ記録が空なら）テストデータを入れる */
 export async function seedDemo({ force = false } = {}) {
-  let seeded = false;
-  try {
-    seeded = localStorage.getItem(KEY) === '1';
-  } catch {}
-  if (!force && seeded) return false;
+  // 一時保存の環境では開くたびに空になるので、空なら毎回入れる
   if (force) await clearAll();
   else if ((await db.all()).length) return false;
   for (const r of await buildRecords()) await db.put(r);

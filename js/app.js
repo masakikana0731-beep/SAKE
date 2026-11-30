@@ -1617,7 +1617,8 @@ function backupNeed() {
 function updateBackupBanner() {
   const msg = backupNeed();
   const snoozed = daysSince(store.get('backupSnooze', 0) || 0) < 3;
-  $('#backup-banner').hidden = !msg || snoozed;
+  // テスト版ではバックアップを促さない
+  $('#backup-banner').hidden = !msg || snoozed || !!window.SAKE_DEMO;
   $('#backup-banner-msg').textContent = msg || '';
 }
 
@@ -1665,7 +1666,23 @@ async function renderBackupStatus() {
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   await reload();
+  if (!(await db.isPersistent())) {
+    $('#temp-banner').hidden = false;
+    $('#temp-banner-msg').textContent = window.SAKE_DEMO
+      ? 'この画面ではデータを端末に保存できないため、一時的に表示しています。ページを閉じると、追加・変更した内容は元に戻ります。'
+      : 'この画面ではデータを端末に保存できません。記録はページを閉じると消えます。Chrome や Safari で開くか、ホーム画面に追加したアプリで使ってください。';
+  }
   history.replaceState({ view: 'list' }, '', '#list');
   go('list', false);
-  if (store.get('age') !== 'ok' || !store.get('onboarded')) showGate();
-})();
+  // テスト版は確認用なので、年齢確認と案内を出さない（酒歴の「使い方をもう一度見る」で見られる）
+  if (!window.SAKE_DEMO && (store.get('age') !== 'ok' || !store.get('onboarded'))) showGate();
+})().catch((err) => {
+  // 起動に失敗しても真っ白にせず、理由と対処を出す
+  console.error(err);
+  busy(false);
+  const empty = $('#empty');
+  empty.hidden = false;
+  empty.innerHTML = `<p class="empty-title">うまく起動できませんでした</p>
+    <p class="muted small">ページを再読み込みしてください。直らない場合は、Chrome や Safari で開き直してください。</p>
+    <p class="muted small">（${esc(err?.message || err)}）</p>`;
+});
