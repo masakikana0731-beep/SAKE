@@ -30,6 +30,9 @@ const P = {
   dice: '<rect x="4" y="4" width="16" height="16" rx="2.5"/><circle cx="9" cy="9" r=".9"/><circle cx="15" cy="15" r=".9"/><circle cx="15" cy="9" r=".9"/><circle cx="9" cy="15" r=".9"/>',
   compare: '<path d="M8 4v16M16 4v16"/><path d="M4 9h8M12 15h8"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  rows: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/><circle cx="4.5" cy="6.5" r=".6"/><circle cx="4.5" cy="12" r=".6"/><circle cx="4.5" cy="17.5" r=".6"/>',
+  bottle: '<path d="M10.5 2.5h3v3.2c0 1.6 3.5 2.6 3.5 6.3v8.3a1.2 1.2 0 0 1-1.2 1.2H8.2A1.2 1.2 0 0 1 7 20.3V12c0-3.7 3.5-4.7 3.5-6.3Z"/><rect x="9" y="12.5" width="6" height="5" rx=".6"/>',
+  flow: '<rect x="8" y="5" width="8" height="14" rx="1.2"/><path d="M5.5 7.5 3 8.5v7l2.5 1M18.5 7.5l2.5 1v7l-2.5 1"/>',
 };
 
 export function icon(name, cls = '') {

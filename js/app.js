@@ -8,6 +8,7 @@ import { detectLabel } from './detect.js';
 import { makeCard } from './card.js';
 import { icon, hydrateIcons } from './icons.js';
 import { mascot, talk, characterName } from './mascot.js';
+import { MODES, gridHtml, tableHtml, sortForTable, cellarHtml, cellarCols, flowHtml, attachFlow } from './views.js';
 import {
   uid, isoDate, migrate, sortedTastings, latest, avgRating, avgTaste, lastDate, displayName, allTastings,
 } from './model.js';
@@ -67,6 +68,10 @@ const state = {
   cardUrl: null,
   lastField: null,
   reviewYear: new Date().getFullYear(),
+  viewMode: 'grid',
+  tableSort: { key: 'last', dir: 'desc' },
+  flowId: null,
+  flowCtl: null,
 };
 
 const findRec = (id) => state.records.find((r) => r.id === id);
@@ -308,22 +313,7 @@ function renderList() {
     renderList();
   });
 
-  $('#grid').classList.toggle('selecting', state.compareMode);
-  $('#grid').innerHTML = list.map((r) => {
-    const n = r.tastings?.length || 0;
-    const sel = state.compareSel.has(r.id);
-    return `
-    <button class="card${sel ? ' selected' : ''}" data-id="${esc(r.id)}" ${state.compareMode ? `aria-pressed="${sel}"` : ''}>
-      <img src="${thumbUrl(r)}" alt="" loading="lazy">
-      ${r.fav ? `<span class="fav">${icon('heart')}</span>` : ''}
-      ${state.compareMode ? `<span class="pick">${sel ? icon('check') : ''}</span>` : ''}
-      <span class="card-body">
-        <b>${esc(displayName(r))}</b>
-        <small>${r.quick ? '<em class="todo">詳細未入力</em>' : esc([r.pref && shortPref(r.pref), r.type].filter(Boolean).join(' · '))}</small>
-        <span class="card-rate">${stars(avgRating(r))}${n > 1 ? `<em>${n}回</em>` : ''}</span>
-      </span>
-    </button>`;
-  }).join('');
+  renderCollection(list);
 
   const empty = $('#empty');
   empty.hidden = list.length > 0;
@@ -338,6 +328,54 @@ function renderList() {
   updateBackupBanner();
 }
 
+// 表示モードごとに描き分ける
+const viewHelpers = () => ({
+  esc, thumbUrl, displayName, stars, avgRating, lastDate, shortPref, icon,
+  compareMode: state.compareMode, compareSel: state.compareSel,
+});
+
+function renderCollection(list) {
+  const mode = state.viewMode;
+  const host = $('#grid');
+  host.className = `collection mode-${mode}${state.compareMode ? ' selecting' : ''}`;
+  $('#sort').hidden = mode === 'list'; // リストは見出しで並べ替える
+  $$('#viewmode [data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+  const h = viewHelpers();
+  state.flowCtl = null;
+  if (!list.length) host.innerHTML = '';
+  else if (mode === 'list') host.innerHTML = tableHtml(sortForTable(list, state.tableSort, h), h, state.tableSort);
+  else if (mode === 'cellar') host.innerHTML = cellarHtml(list, h, cellarCols(host.clientWidth || window.innerWidth));
+  else if (mode === 'flow') {
+    host.innerHTML = flowHtml(list, h);
+    setupFlow(list);
+  } else host.innerHTML = gridHtml(list, h);
+}
+
+function setupFlow(list) {
+  const start = Math.max(0, list.findIndex((r) => r.id === state.flowId));
+  state.flowCtl = attachFlow($('#grid'), start, (i) => {
+    const r = list[i];
+    const n = r.tastings?.length || 0;
+    const avg = avgRating(r);
+    state.flowId = r.id;
+    $('#flow-bg').src = thumbUrl(r);
+    $('#flow-pos').textContent = `${i + 1} / ${list.length}`;
+    $('#flow-info').innerHTML = `
+      ${r.type ? `<p class="eyebrow">${esc(r.type)}</p>` : ''}
+      <h3>${esc(displayName(r))}</h3>
+      <p class="muted small">${esc([r.brewery, r.pref].filter(Boolean).join(' ／ ')) || (r.quick ? '詳細未入力' : '&nbsp;')}</p>
+      <p class="flow-rate">${stars(avg)}<span>${avg ? avg.toFixed(1) : '—'}</span><span class="muted">${n}回</span></p>
+      <button type="button" class="btn primary" data-id="${esc(r.id)}">詳しく見る${icon('arrow-right')}</button>`;
+  });
+}
+
+let cellarResize = 0;
+window.addEventListener('resize', () => {
+  if (state.viewMode !== 'cellar') return;
+  clearTimeout(cellarResize);
+  cellarResize = setTimeout(renderList, 150);
+});
+
 function updateCompareBar() {
   const bar = $('#compare-bar');
   bar.hidden = !state.compareMode;
@@ -347,8 +385,25 @@ function updateCompareBar() {
 }
 
 $('#grid').onclick = (e) => {
-  const card = e.target.closest('.card');
+  // リストの見出し：同じ列なら昇順・降順を入れ替え、別の列なら文字は昇順・数値は降順から
+  const sortBtn = e.target.closest('[data-sort]');
+  if (sortBtn) {
+    const key = sortBtn.dataset.sort;
+    state.tableSort = state.tableSort.key === key
+      ? { key, dir: state.tableSort.dir === 'asc' ? 'desc' : 'asc' }
+      : { key, dir: ['name', 'type', 'pref'].includes(key) ? 'asc' : 'desc' };
+    store.set('tableSort', state.tableSort);
+    renderList();
+    return;
+  }
+  if (e.target.closest('[data-flow]')) return;
+  const card = e.target.closest('[data-id]');
   if (!card) return;
+  // フロー：中央以外をタップしたら、まず中央へ寄せる
+  if (card.classList.contains('flow-item') && state.flowCtl && !state.flowCtl.isCenter(card)) {
+    state.flowCtl.scrollToIndex(Number(card.dataset.i));
+    return;
+  }
   const id = card.dataset.id;
   if (state.compareMode) {
     if (state.compareSel.has(id)) state.compareSel.delete(id);
@@ -360,6 +415,18 @@ $('#grid').onclick = (e) => {
   state.detailId = id;
   go('detail');
 };
+$('#grid').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.matches('tr[data-id]')) e.target.click();
+});
+$('#viewmode').onclick = (e) => {
+  const b = e.target.closest('[data-mode]');
+  if (!b) return;
+  state.viewMode = b.dataset.mode;
+  store.set('viewMode', state.viewMode);
+  // 瓶の棚とフローでは比べるの選択ができないので解除する
+  if (['cellar', 'flow'].includes(state.viewMode) && state.compareMode) $('#compare-mode').click();
+  renderList();
+};
 $('#q').oninput = renderList;
 $('#filter-tag').onchange = renderList;
 $('#sort').onchange = renderList;
@@ -370,6 +437,8 @@ $('#fav-only').onclick = (e) => {
 };
 $('#compare-mode').onclick = (e) => {
   state.compareMode = !state.compareMode;
+  // 比べるときは、選びやすいラベル表示に切り替える（リストならそのまま）
+  if (state.compareMode && ['cellar', 'flow'].includes(state.viewMode)) state.viewMode = 'grid';
   if (!state.compareMode) state.compareSel.clear();
   e.currentTarget.setAttribute('aria-pressed', state.compareMode);
   renderList();
@@ -1640,6 +1709,9 @@ async function renderBackupStatus() {
 
 // ---------------------------------------------------------------- init
 (async function init() {
+  state.viewMode = MODES.some((m) => m.id === store.get('viewMode')) ? store.get('viewMode') : 'grid';
+  state.tableSort = store.get('tableSort', state.tableSort) || state.tableSort;
+  $('#viewmode').innerHTML = MODES.map((m) => `<button type="button" data-mode="${m.id}" aria-pressed="false">${icon(m.icon)}<span>${m.label}</span></button>`).join('');
   hydrateIcons();
   $('#gate-mascot').innerHTML = mascot('wink');
   applySettings();
