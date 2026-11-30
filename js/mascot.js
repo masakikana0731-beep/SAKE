@@ -1,6 +1,7 @@
 // 看板キャラ。画像が設定されていればその画像を、なければ内蔵の「とっくりちゃん」（SVG）を表示する。
 // 差し替え方は assets/characters/README.md を参照。
 import character from './character.js';
+import { currentSeason } from './season.js';
 
 const INK = '#2b2622';
 
@@ -55,8 +56,29 @@ function extra(expr) {
   return '';
 }
 
-/** 内蔵キャラ「とっくりちゃん」の SVG */
-export function tokkuriSvg(expr = 'normal') {
+// 季節の装い（内蔵キャラのみ）。春＝桜のかんざし、夏＝うちわ、秋＝もみじ、冬＝マフラー
+function outfit(season) {
+  switch (season) {
+    case 'spring':
+      return `<g transform="translate(80 22)">${[0, 72, 144, 216, 288].map((a) => `<ellipse cx="0" cy="-7" rx="5" ry="7.5" fill="#f8bccb" stroke="${INK}" stroke-width="1.6" transform="rotate(${a})"/>`).join('')}
+        <circle r="3" fill="#e8a33d"/></g>`;
+    case 'summer':
+      return `<g transform="rotate(-18 30 196)"><path d="M30 196v24" stroke="#8a5a35" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="30" cy="184" r="17" fill="#eaf4fb" stroke="${INK}" stroke-width="2.6"/>
+        <path d="M18 186q6-8 12 0t12 0" stroke="#5aa8d6" stroke-width="2.6" fill="none" stroke-linecap="round"/></g>`;
+    case 'autumn':
+      return `<path transform="translate(118 18) rotate(20)" d="M0-14l3 7 7-3-3 8 8 2-8 4 3 6-7-2-3 8-3-8-7 2 3-6-8-4 8-2-3-8 7 3Z" fill="#d9573f" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/>`;
+    case 'winter':
+      return `<path d="M84 70q16 10 32 0l2 12q-18 10-36 0Z" fill="#c8463a" stroke="${INK}" stroke-width="2.6" stroke-linejoin="round"/>
+        <path d="M112 80l6 26-10 2-4-24" fill="#c8463a" stroke="${INK}" stroke-width="2.6" stroke-linejoin="round"/>
+        <path d="M88 76l2 4M96 78l1 4M104 78l-1 4M112 76l-2 4M108 96h8M107 102h9" stroke="#fffaf0" stroke-width="2" stroke-linecap="round"/>`;
+    default:
+      return '';
+  }
+}
+
+/** 内蔵キャラ「とっくりちゃん」の SVG。season を省くと今の季節の装い、'none' で装いなし */
+export function tokkuriSvg(expr = 'normal', season = currentSeason()?.key) {
   const arms = expr === 'cheers'
     ? `<path d="M48 172q-14 6-16 18" stroke="${INK}" stroke-width="3.4" fill="none" stroke-linecap="round"/>`
     : `<path d="M48 174q-12 4-14 16M152 174q12 4 14 16" stroke="${INK}" stroke-width="3.4" fill="none" stroke-linecap="round"/>`;
@@ -79,6 +101,7 @@ export function tokkuriSvg(expr = 'normal') {
     <rect x="120" y="196" width="16" height="16" rx="2.5" fill="#d9573f" transform="rotate(-8 128 204)"/>
     <text x="128" y="205" text-anchor="middle" dominant-baseline="central" transform="rotate(-8 128 204)"
           font-family="'Zen Old Mincho', serif" font-weight="900" font-size="12" fill="#fff">酒</text>
+    ${outfit(season)}
     ${extra(expr)}
   </svg>`;
 }

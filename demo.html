@@ -18,7 +18,10 @@
 </head>
 <body>
   <header class="appbar">
-    <h1 class="brand"><span class="seal">酒</span>酒ラベル帳</h1>
+    <div class="brand-wrap">
+      <h1 class="brand"><span class="seal">酒</span>酒ラベル帳</h1>
+      <p id="greet" class="greet"></p>
+    </div>
     <span id="count" class="count"></span>
   </header>
 
@@ -231,6 +234,10 @@
           <div class="seg" role="group" aria-label="画面の明るさ">
             <button type="button" data-theme-set="auto">端末に合わせる</button><button type="button" data-theme-set="light">明るい</button><button type="button" data-theme-set="dark">暗い</button>
           </div>
+        </div>
+        <div class="setting setting-col">
+          <span>着せ替え</span>
+          <div id="palettes" class="palettes" role="group" aria-label="着せ替え"></div>
         </div>
         <div class="row"><button id="show-intro" class="btn">使い方をもう一度見る</button></div>
       </div>

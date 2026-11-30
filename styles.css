@@ -971,3 +971,103 @@ tr.selected .pick-dot { background: var(--accent); border-color: var(--accent); 
 .collection [data-id] { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .sheet-head { touch-action: none; }
 @media (prefers-reduced-motion: reduce) { .quick-menu { animation: none; } }
+
+/* ---------------------------------------------------------------- 着せ替え（配色） */
+:root {
+  --wood1: #8a5a35; --wood2: #5d3a1f; --wood3: #3d2512;
+  --cellar1: #2b1d13; --cellar2: #1a120c;
+  --lamp: #ffd6a0; --tint: transparent;
+}
+:root[data-palette="sakura"] {
+  --accent: #ec7f9a; --sakura: #f8bccb; --accent-ink: #fff8fa;
+  --lamp: #ffd0dc; --tint: rgba(240, 140, 164, .07);
+  --cellar1: #2d1c22; --cellar2: #1b1115; --wood1: #a0705a; --wood2: #6e4636; --wood3: #462a20;
+}
+:root[data-palette="ai"] {
+  --accent: #5b8fd6; --sakura: #a9c4ea; --accent-ink: #f5f8ff;
+  --lamp: #cfe0ff; --tint: rgba(91, 143, 214, .07);
+  --cellar1: #17202d; --cellar2: #0e131b; --wood1: #6b6f78; --wood2: #43474f; --wood3: #2a2d33;
+}
+:root[data-palette="izakaya"] {
+  --accent: #e8a33d; --sakura: #f0c27a; --accent-ink: #2a1a08;
+  --lamp: #ffc070; --tint: rgba(232, 163, 61, .08);
+  --cellar1: #33210f; --cellar2: #1c1208; --wood1: #a8743e; --wood2: #744a22; --wood3: #4a2d12;
+}
+@media (prefers-color-scheme: light) {
+  :root[data-palette="sakura"]:not([data-theme="dark"]) { --accent: #d65a7c; --accent-ink: #fff; --bg: #fdf5f7; --paper2: #f7e8ec; }
+  :root[data-palette="ai"]:not([data-theme="dark"]) { --accent: #2f66b3; --accent-ink: #fff; --bg: #f4f7fb; --paper2: #e6edf6; }
+  :root[data-palette="izakaya"]:not([data-theme="dark"]) { --accent: #b86e12; --accent-ink: #fff; --bg: #fbf5ea; --paper2: #f2e6d2; }
+}
+:root[data-theme="light"][data-palette="sakura"] { --accent: #d65a7c; --accent-ink: #fff; --bg: #fdf5f7; --paper2: #f7e8ec; }
+:root[data-theme="light"][data-palette="ai"] { --accent: #2f66b3; --accent-ink: #fff; --bg: #f4f7fb; --paper2: #e6edf6; }
+:root[data-theme="light"][data-palette="izakaya"] { --accent: #b86e12; --accent-ink: #fff; --bg: #fbf5ea; --paper2: #f2e6d2; }
+body { background: linear-gradient(var(--tint), var(--tint)), var(--bg) var(--grain); }
+
+.setting-col { flex-direction: column; align-items: stretch !important; gap: 8px; }
+.palettes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.palette {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; text-align: left;
+  border: 1.5px solid var(--line); background: var(--paper2); color: var(--text); font: inherit; cursor: pointer;
+}
+.palette[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.palette .sw { display: grid; grid-template-columns: 1fr 1fr; width: 34px; height: 34px; border-radius: 50%; overflow: hidden; flex: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15); transform: rotate(-35deg); }
+.palette b { display: block; font-size: 14px; }
+.palette small { display: block; color: var(--muted); font-size: 11px; line-height: 1.4; }
+
+/* ---------------------------------------------------------------- セラーの灯り（木の色は着せ替えに合わせ、夜は灯りが際立つ） */
+.mode-cellar {
+  position: relative; overflow: hidden;
+  background:
+    radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--lamp) 14%, transparent), transparent 60%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, .025) 0 2px, transparent 2px 46px),
+    linear-gradient(var(--cellar1), var(--cellar2));
+}
+.shelf::after { background: linear-gradient(var(--wood1), var(--wood2) 60%, var(--wood3)); }
+.mode-cellar::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  background:
+    radial-gradient(30% 22% at 33.5% 0%, color-mix(in srgb, var(--lamp) 30%, transparent), transparent 70%),
+    radial-gradient(30% 22% at 66.5% 0%, color-mix(in srgb, var(--lamp) 30%, transparent), transparent 70%);
+  mix-blend-mode: screen; opacity: .55; transition: opacity .6s;
+  animation: lamp-flicker 6s ease-in-out infinite;
+}
+.mode-cellar .shelf { position: relative; z-index: 2; }
+.cellar-lamps { position: absolute; top: 0; left: 0; right: 0; height: 0; z-index: 3; pointer-events: none; }
+.cellar-lamps i {
+  position: absolute; top: 0; width: 18px; height: 30px; transform: translateX(-50%);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--lamp) 70%, #000), var(--lamp) 50%, color-mix(in srgb, var(--lamp) 70%, #000));
+  border-radius: 9px 9px 7px 7px; box-shadow: 0 0 18px 6px color-mix(in srgb, var(--lamp) 45%, transparent);
+}
+.cellar-lamps i::before { content: ""; position: absolute; left: 50%; top: -10px; width: 1px; height: 10px; background: rgba(255, 255, 255, .3); }
+.cellar-lamps i:nth-child(1) { left: 33.5%; } .cellar-lamps i:nth-child(2) { left: 66.5%; }
+:root[data-tod="night"] .mode-cellar { box-shadow: inset 0 0 70px rgba(0, 0, 0, .8); }
+:root[data-tod="night"] .mode-cellar::before { opacity: 1; }
+:root[data-tod="night"] .mode-cellar .bottle-shape { filter: drop-shadow(0 6px 6px rgba(0, 0, 0, .6)) brightness(.88); }
+:root[data-tod="day"] .cellar-lamps i, :root[data-tod="morning"] .cellar-lamps i { box-shadow: 0 0 8px 2px color-mix(in srgb, var(--lamp) 30%, transparent); }
+@keyframes lamp-flicker { 0%, 100% { filter: brightness(1); } 47% { filter: brightness(1.06); } 50% { filter: brightness(.94); } 53% { filter: brightness(1.04); } }
+
+/* 瓶が棚に置かれるときの、ほんの少しの揺れ */
+.mode-cellar .bottle { animation: settle .55s cubic-bezier(.3, 1.6, .5, 1) backwards; animation-delay: calc(var(--i, 0) * 30ms); }
+@keyframes settle { 0% { transform: translateY(-14px); opacity: 0; } 60% { opacity: 1; } 75% { transform: translateY(0) rotate(1.2deg); } 100% { transform: none; } }
+
+/* ---------------------------------------------------------------- 大きな見出し（スクロールすると小さくまとまる） */
+.brand-wrap { min-width: 0; }
+.greet { font-family: var(--maru); font-size: 12px; color: var(--muted); max-height: 24px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; transition: max-height .25s, opacity .25s, margin .25s; margin-top: 2px; }
+.appbar .brand { transition: font-size .25s; }
+.appbar .seal { transition: width .25s, height .25s, font-size .25s; }
+body:not(.scrolled) .appbar .brand { font-size: 24px; }
+body:not(.scrolled) .appbar .seal { width: 42px; height: 42px; font-size: 26px; }
+body.scrolled .greet { max-height: 0; opacity: 0; margin-top: 0; }
+body.scrolled .appbar { box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
+
+/* とっくりちゃんをタップ */
+.mascot { cursor: pointer; }
+.mascot.boing { animation: boing .5s cubic-bezier(.3, 1.8, .5, 1); }
+@keyframes boing { 0% { transform: scale(1, 1); } 30% { transform: scale(1.12, .86); } 60% { transform: scale(.94, 1.08); } 100% { transform: none; } }
+
+/* 挿絵 */
+.illust { display: block; width: min(100%, 320px); height: auto; margin: 0 auto 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mode-cellar::before, .mode-cellar .bottle, .mascot.boing { animation: none; }
+}

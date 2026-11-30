@@ -16,6 +16,7 @@ import { mascot, talk, characterName } from './mascot.js';
 import { MODES, DEFAULT_MODE, SORTS, DEFAULT_SORT, sortDef, sortRecords, tableHtml, cellarHtml, cellarCols, flowHtml, attachFlow, glassName, glassOrderOf, glassFor, bottleHtml } from './views.js';
 import { buzz, pourTransition, stampFx, petals, countUp } from './fx.js';
 import { swipeBack, longPress, dragToClose } from './gestures.js';
+import { PALETTES, applyPalette, applyTimeOfDay, greeting, tapLine, EMPTY_SHELF, EMPTY_SHOP } from './themes.js';
 import * as filters from './filters.js';
 import {
   uid, isoDate, migrate, sortedTastings, latest, avgRating, avgTaste, lastDate, displayName, allTastings,
@@ -146,6 +147,9 @@ function applySettings() {
   if (themeMeta) themeMeta.content = light ? '#f1f0ec' : '#0e0e0d';
   $$('#settings [data-fs]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.fs === s.fs)));
   $$('#settings [data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === s.theme)));
+  const pal = applyPalette(s.palette);
+  $('#palettes').innerHTML = PALETTES.map((x) => `<button type="button" class="palette" data-palette-set="${x.id}" aria-pressed="${x.id === pal}">
+    <span class="sw">${x.sw.map((c) => `<i style="background:${c}"></i>`).join('')}</span><span><b>${x.name}</b><small>${x.desc}</small></span></button>`).join('');
 }
 $('#settings').addEventListener('click', (e) => {
   const b = e.target.closest('button');
@@ -153,7 +157,10 @@ $('#settings').addEventListener('click', (e) => {
   const s = store.get('settings', { fs: 'm', theme: 'auto' });
   if (b.dataset.fs) s.fs = b.dataset.fs;
   else if (b.dataset.themeSet) s.theme = b.dataset.themeSet;
-  else return;
+  else if (b.dataset.paletteSet) {
+    s.palette = b.dataset.paletteSet;
+    buzz(8);
+  } else return;
   store.set('settings', s);
   applySettings();
 });
@@ -448,7 +455,7 @@ function renderList() {
   empty.hidden = list.length > 0;
   empty.innerHTML = state.records.length
     ? talk('条件に合うお酒が見つからへんかった…。絞り込みを変えてみてね。', 'surprised', 'center')
-    : `${talk('最初の一本、待ってるよ。<br>下の <b>撮影</b> からラベルを撮ってみてね。', 'sleepy', 'center')}
+    : `${EMPTY_SHELF}${talk('最初の一本、待ってるよ。<br>下の <b>撮影</b> からラベルを撮ってみてね。', 'sleepy', 'center')}
        <div class="resume">
          <p class="muted small">以前の記録をバックアップしてある場合は、そのファイルを読み込むと続きから再開できます。</p>
          <label class="btn">${icon('upload')}バックアップから再開<input type="file" class="vh restore-input" accept=".txt,.json,text/plain,application/json"></label>
@@ -1452,7 +1459,7 @@ function renderWish() {
           </div>
         </div>
       </article>`).join('')}</div>`
-    : talk('気になるお酒を見つけたら、ラベルを撮っておいてね。飲んだら記録に移せるよ。', 'wink', 'center')}`;
+    : EMPTY_SHOP + talk('気になるお酒を見つけたら、ラベルを撮っておいてね。飲んだら記録に移せるよ。', 'wink', 'center')}`;
 }
 
 $('#wish').onclick = async (e) => {
@@ -2317,7 +2324,34 @@ async function openShared() {
   }
 }
 
+// 見出し：上までスクロールしているときは大きく、あいさつ付き
+const onScroll = () => document.body.classList.toggle('scrolled', window.scrollY > 24);
+window.addEventListener('scroll', onScroll, { passive: true });
+function refreshGreeting() {
+  applyTimeOfDay();
+  $('#greet').textContent = greeting();
+}
+setInterval(applyTimeOfDay, 10 * 60 * 1000);
+
+// とっくりちゃんをタップすると、ぴょこっと跳ねてひとこと
+document.addEventListener('click', (e) => {
+  const m = e.target.closest('.mascot');
+  if (!m || m.closest('#gate, .fx-pour')) return;
+  m.classList.remove('boing');
+  void m.offsetWidth;
+  m.classList.add('boing');
+  buzz(6);
+  const bubble = m.closest('.talk')?.querySelector('.bubble');
+  if (bubble) {
+    bubble.dataset.orig ??= bubble.innerHTML;
+    bubble.textContent = tapLine();
+    clearTimeout(bubble._t);
+    bubble._t = setTimeout(() => (bubble.innerHTML = bubble.dataset.orig), 4000);
+  } else toast(tapLine());
+});
+
 (async function init() {
+  refreshGreeting();
   state.viewMode = MODES.some((m) => m.id === store.get('viewMode')) ? store.get('viewMode') : DEFAULT_MODE;
   const savedSort = store.get('sort');
   if (savedSort && SORTS.some((x) => x.key === savedSort.key)) state.sort = savedSort;

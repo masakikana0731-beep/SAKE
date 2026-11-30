@@ -221,9 +221,9 @@ export function tableHtml(list, h, sort) {
 export function cellarHtml(list, h, cols) {
   const rows = [];
   for (let i = 0; i < list.length; i += cols) rows.push(list.slice(i, i + cols));
-  return rows.map((row) => `
+  return `<div class="cellar-lamps" aria-hidden="true"><i></i><i></i></div>` + rows.map((row, ri) => `
     <div class="shelf" style="--cols:${cols}">
-      ${row.map((r) => `<button class="bottle-slot" data-id="${h.esc(r.id)}" aria-label="${h.esc(h.displayName(r))}">${bottleHtml(r, h)}</button>`).join('')}
+      ${row.map((r, ci) => `<button class="bottle-slot" style="--i:${Math.min(ri * cols + ci, 20)}" data-id="${h.esc(r.id)}" aria-label="${h.esc(h.displayName(r))}">${bottleHtml(r, h)}</button>`).join('')}
     </div>`).join('');
 }
 
