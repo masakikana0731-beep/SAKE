@@ -835,3 +835,30 @@ tr.selected .pick-dot { background: var(--accent); border-color: var(--accent); 
   border-top: 1px solid var(--line); background: var(--paper);
 }
 .sheet-foot .primary { flex: 1; }
+
+/* ================================================================ 5つのタブ・気になる酒・設定 */
+.tabbar { grid-template-columns: repeat(5, 1fr); }
+.tab { position: relative; }
+.tab span { font-size: 10px; letter-spacing: .04em; }
+.tab-badge {
+  position: absolute; top: 8px; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 999px; background: var(--accent); color: var(--accent-ink);
+  font-family: var(--mono); font-size: 10px; font-weight: 500; line-height: 16px; text-align: center;
+}
+.wish-head { display: grid; gap: 6px; margin-bottom: 16px; }
+.wish-head .step small { font-family: var(--mono); font-size: 13px; color: var(--muted); font-weight: 400; }
+.wish-list { display: grid; gap: 12px; }
+.wish-card {
+  display: grid; grid-template-columns: 76px 1fr; gap: 14px; align-items: start;
+  padding: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--r);
+  border-left: 3px dashed var(--accent); /* 飲んだ記録と見分けるための点線 */
+}
+.wish-card img { width: 76px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; }
+.wish-body { display: grid; gap: 3px; min-width: 0; }
+.wish-body b { font-family: var(--mincho); font-size: 17px; letter-spacing: .05em; }
+.wish-body small { font-size: 12px; }
+.wish-body p { font-size: 13px; margin: 4px 0 0; }
+.wish-body .row { margin-top: 8px; align-items: center; }
+.wish-body .btn { min-height: 36px; font-size: 13px; padding: 0 12px; }
+#view-settings .panel:first-of-type { border-top: 0; }
+.slider.sv output { min-width: 3.4em; text-align: right; font-family: var(--mono); color: var(--accent); }

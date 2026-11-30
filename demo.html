@@ -56,6 +56,11 @@
       </div>
     </section>
 
+    <!-- 気になる酒（飲んだ記録とは別） -->
+    <section id="view-wish" class="view" hidden>
+      <div id="wish"></div>
+    </section>
+
     <!-- カメラ -->
     <section id="view-capture" class="view" hidden>
       <div class="camera">
@@ -144,12 +149,23 @@
             <label>度数 %<input id="f-abv" type="number" inputmode="decimal" step="0.1" min="0" max="100"></label>
             <label>価格 円<input id="f-price" type="number" inputmode="numeric" min="0"></label>
           </div>
+          <fieldset id="amakara-fields">
+            <legend>日本酒度・酸度（裏ラベルに書いてあれば）</legend>
+            <label class="slider sv">日本酒度<input type="range" id="f-smv" min="-15" max="15" step="0.5" value="0"><output id="o-smv">未入力</output></label>
+            <label class="slider sv">酸度<input type="range" id="f-acid" min="0.6" max="3" step="0.1" value="1.4"><output id="o-acid">未入力</output></label>
+            <p class="muted small">スライダーを動かすと入力されます。<button type="button" class="link" id="amakara-clear">未入力に戻す</button></p>
+          </fieldset>
           <fieldset>
             <legend>タグ</legend>
             <div id="tag-chips" class="chips"></div>
             <input id="f-tag-new" placeholder="新しいタグを入力して Enter">
           </fieldset>
-          <label class="check"><input type="checkbox" id="f-fav"> また飲みたい（お気に入り）</label>
+          <label class="check" id="f-fav-wrap"><input type="checkbox" id="f-fav"> また飲みたい（お気に入り）</label>
+        </div>
+
+        <div id="wish-fields" class="fields" hidden>
+          <label>見かけた場所・お店<input id="f-wish-shop" placeholder="例：○○酒店、旅行先の道の駅"></label>
+          <label>メモ<textarea id="f-wish-note" rows="2" placeholder="気になった理由、聞いた評判など"></textarea></label>
         </div>
 
         <div id="tasting-fields" class="fields">
@@ -197,7 +213,11 @@
     <!-- 酒歴 -->
     <section id="view-stats" class="view" hidden>
       <div id="stats"></div>
+    </section>
 
+    <!-- 設定 -->
+    <section id="view-settings" class="view" hidden>
+      <h2 class="step">設定</h2>
       <div class="panel" id="settings">
         <h3>表示の設定</h3>
         <div class="setting">
@@ -258,8 +278,10 @@
 
   <nav class="tabbar">
     <button class="tab" data-view="list"><i data-icon="collection"></i><span>コレクション</span></button>
+    <button class="tab" data-view="wish"><i data-icon="bookmark"></i><span>気になる</span></button>
     <button class="tab capture" data-view="capture"><span class="shutter-tab"><i data-icon="camera"></i></span><span>撮影</span></button>
     <button class="tab" data-view="stats"><i data-icon="journal"></i><span>酒歴</span></button>
+    <button class="tab" data-view="settings"><i data-icon="gear"></i><span>設定</span></button>
   </nav>
 
   <!-- 年齢確認・はじめての案内 -->

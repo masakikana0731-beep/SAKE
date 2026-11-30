@@ -1,13 +1,14 @@
 // IndexedDB ラッパー。画像は Blob のまま保存する。
+// 飲んだ記録（labels）と「気になる酒」（wishes）は別の入れ物に分け、互いに混ざらないようにする。
 // IndexedDB が使えない環境（埋め込み表示の制限、プライベートモードなど）では、
 // ページを開いている間だけ有効な一時保存（メモリ）に切り替えて動かす。
 const DB_NAME = 'sake-label-book';
-const VERSION = 1;
-const STORE = 'labels';
+const VERSION = 2;
+const STORES = ['labels', 'wishes'];
 const OPEN_TIMEOUT = 4000;
 
 let dbPromise;
-let memory = null; // Map<id, record>（一時保存に切り替えたとき）
+let memory = null; // { labels: Map, wishes: Map }（一時保存に切り替えたとき）
 
 function idb() {
   try {
@@ -29,9 +30,11 @@ function openIndexedDB() {
     const timer = setTimeout(() => reject(new Error('IndexedDB timeout')), OPEN_TIMEOUT);
     req.onupgradeneeded = () => {
       const db = req.result;
-      if (!db.objectStoreNames.contains(STORE)) {
-        const s = db.createObjectStore(STORE, { keyPath: 'id' });
-        s.createIndex('createdAt', 'createdAt');
+      for (const name of STORES) {
+        if (!db.objectStoreNames.contains(name)) {
+          const s = db.createObjectStore(name, { keyPath: 'id' });
+          s.createIndex('createdAt', 'createdAt');
+        }
       }
     };
     req.onsuccess = () => { clearTimeout(timer); resolve(req.result); };
@@ -45,29 +48,39 @@ function open() {
     dbPromise = (idb() ? openIndexedDB() : Promise.reject(new Error('no IndexedDB')))
       .catch((err) => {
         console.warn('IndexedDB を使えないため一時保存に切り替えます', err);
-        memory = new Map();
+        memory = Object.fromEntries(STORES.map((n) => [n, new Map()]));
         return null;
       });
   }
   return dbPromise;
 }
 
-async function run(mode, fn, memFn) {
+async function run(store, mode, fn, memFn) {
   const db = await open();
-  if (!db) return memFn(memory);
+  if (!db) return memFn(memory[store]);
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, mode);
-    const req = fn(tx.objectStore(STORE));
+    const tx = db.transaction(store, mode);
+    const req = fn(tx.objectStore(store));
     tx.oncomplete = () => resolve(req?.result);
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
   });
 }
 
-export const all = () => run('readonly', (s) => s.getAll(), (m) => [...m.values()]);
-export const get = (id) => run('readonly', (s) => s.get(id), (m) => m.get(id));
-export const put = (rec) => run('readwrite', (s) => s.put(rec), (m) => { m.set(rec.id, rec); });
-export const del = (id) => run('readwrite', (s) => s.delete(id), (m) => { m.delete(id); });
+function storeApi(store) {
+  return {
+    all: () => run(store, 'readonly', (s) => s.getAll(), (m) => [...m.values()]),
+    get: (id) => run(store, 'readonly', (s) => s.get(id), (m) => m.get(id)),
+    put: (rec) => run(store, 'readwrite', (s) => s.put(rec), (m) => { m.set(rec.id, rec); }),
+    del: (id) => run(store, 'readwrite', (s) => s.delete(id), (m) => { m.delete(id); }),
+  };
+}
+
+// 飲んだ記録
+const labels = storeApi('labels');
+export const { all, get, put, del } = labels;
+// 気になる酒（飲んだ記録とは完全に別）
+export const wish = storeApi('wishes');
 
 /** 端末に保存できているか（false なら一時保存で、ページを閉じると消える） */
 export async function isPersistent() {

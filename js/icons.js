@@ -35,6 +35,8 @@ const P = {
   'sort-asc': '<path d="M7 19V5M3.5 8.5 7 5l3.5 3.5"/><path d="M13 7h3M13 12h5M13 17h7"/>',
   'sort-desc': '<path d="M7 5v14M3.5 15.5 7 19l3.5-3.5"/><path d="M13 7h7M13 12h5M13 17h3"/>',
   filter: '<path d="M4 5h16l-6.2 7.4v5.4l-3.6 1.7v-7.1Z"/>',
+  bookmark: '<path d="M7 3.5h10a1 1 0 0 1 1 1v16l-6-4.2-6 4.2v-16a1 1 0 0 1 1-1Z"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/>',
   flow: '<rect x="8" y="5" width="8" height="14" rx="1.2"/><path d="M5.5 7.5 3 8.5v7l2.5 1M18.5 7.5l2.5 1v7l-2.5 1"/>',
 };
 

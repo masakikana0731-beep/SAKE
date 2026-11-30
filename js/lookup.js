@@ -69,6 +69,13 @@ export function parseLabelText(text) {
   const abv = t.match(/(?:アルコール分?|度数|Alc\.?)[^\d]{0,6}(\d{1,2}(?:\.\d)?)(?:度|%)/i) || t.match(/(\d{1,2}(?:\.\d)?)度以上/);
   if (abv && +abv[1] > 0 && +abv[1] < 100) out.abv = +abv[1];
 
+  // 日本酒度：「日本酒度+3」「日本酒度 -2.5」「日本酒度±0」など（全角の＋−も）
+  const smv = t.replace(/[＋]/g, '+').replace(/[−ー－‐]/g, '-').match(/日本酒度[:：]?(±0|[+\-]?\d{1,2}(?:\.\d)?)/);
+  if (smv) out.smv = smv[1] === '±0' ? 0 : Math.max(-15, Math.min(15, parseFloat(smv[1])));
+  // 酸度：「酸度1.4」
+  const acid = t.match(/酸度[:：]?(\d(?:\.\d{1,2})?)/);
+  if (acid && +acid[1] > 0 && +acid[1] < 4) out.acidity = +acid[1];
+
   const rice = RICE_WORDS.find((r) => t.includes(r));
   if (rice) out.rice = rice;
 

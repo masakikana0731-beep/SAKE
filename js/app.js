@@ -6,6 +6,7 @@ import profile from './profile.js';
 import { PREFS, OTHER_ORIGINS, PREF_TILES, shortPref } from './data.js';
 import { detectLabel } from './detect.js';
 import { makeCard } from './card.js';
+import { drawLabel } from './labelart.js';
 import { icon, hydrateIcons } from './icons.js';
 import { mascot, talk, characterName } from './mascot.js';
 import { MODES, DEFAULT_MODE, SORTS, DEFAULT_SORT, sortDef, sortRecords, tableHtml, cellarHtml, cellarCols, flowHtml, attachFlow, glassName, glassOrderOf } from './views.js';
@@ -61,6 +62,10 @@ const state = {
   formTags: new Set(),
   detailId: null,
   filter: filters.emptyFilter(),
+  wishes: [],
+  wishUrls: new Map(),
+  captureFor: 'record', // 撮影した写真の行き先：record（飲んだ記録）| wish（気になる酒）
+  promoteWish: null, // 気になる酒から記録に移すときの id
   compareMode: false,
   compareSel: new Set(),
   formUrl: null,
@@ -210,7 +215,7 @@ $('#intro-skip').onclick = endIntro;
 $('#show-intro').onclick = startIntro;
 
 // ---------------------------------------------------------------- navigation
-const VIEWS = ['list', 'capture', 'crop', 'adjust', 'form', 'detail', 'compare', 'stats'];
+const VIEWS = ['list', 'wish', 'capture', 'crop', 'adjust', 'form', 'detail', 'compare', 'stats', 'settings'];
 const RENDER = {
   list: () => renderList(),
   capture: () => openCamera(),
@@ -219,18 +224,23 @@ const RENDER = {
   detail: () => renderDetail(),
   compare: () => renderCompare(),
   stats: () => renderStats(),
+  wish: () => renderWish(),
+  settings: () => renderSettings(),
 };
 
 function go(view, push = true) {
   if ((view === 'crop' || view === 'adjust') && !state.draft?.src) view = 'list';
   if (view === 'adjust' && !state.draft?.warped) view = 'list';
-  if (view === 'form' && (state.form.mode === 'new' ? !state.draft?.blob : !findRec(state.form.bottleId))) view = 'list';
+  if (view === 'form' && !formReady()) view = 'list';
   if (view === 'detail' && !findRec(state.detailId)) view = 'list';
   if (view === 'compare' && state.compareSel.size < 2) view = 'list';
 
   for (const v of VIEWS) $('#view-' + v).hidden = v !== view;
+  const isWishForm = view === 'form' && state.form.mode.startsWith('wish');
   const creating = ['capture', 'crop', 'adjust'].includes(view) || (view === 'form' && state.form.mode === 'new');
-  const tab = view === 'stats' ? 'stats' : creating ? 'capture' : 'list';
+  const tab = ['stats', 'settings', 'wish'].includes(view) ? view
+    : isWishForm || (creating && state.captureFor === 'wish') ? 'wish'
+      : creating ? 'capture' : 'list';
   $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.view === tab));
   if (view !== 'capture') cam.stop();
   if (push) history.pushState({ view }, '', '#' + view);
@@ -239,9 +249,45 @@ function go(view, push = true) {
 }
 
 window.addEventListener('popstate', (e) => go(e.state?.view || 'list', false));
-$$('.tab').forEach((b) => (b.onclick = () => go(b.dataset.view)));
+$$('.tab').forEach((b) => (b.onclick = () => {
+  if (b.dataset.view === 'capture') {
+    // 撮影タブから始めるときは、いつも「飲んだ記録」
+    state.captureFor = 'record';
+    state.promoteWish = null;
+  }
+  go(b.dataset.view);
+}));
+
+function formReady() {
+  const m = state.form.mode;
+  if (m === 'new') return !!state.draft?.blob;
+  if (m === 'wish') return true;
+  if (m === 'wish-edit') return !!findWish(state.form.bottleId);
+  return !!findRec(state.form.bottleId);
+}
 
 // ---------------------------------------------------------------- data
+const findWish = (id) => state.wishes.find((w) => w.id === id);
+
+async function reloadWishes() {
+  for (const u of state.wishUrls.values()) URL.revokeObjectURL(u);
+  state.wishUrls.clear();
+  state.wishes = await db.wish.all();
+  const n = state.wishes.length;
+  const badge = $('.tab[data-view="wish"] .tab-badge') || $('.tab[data-view="wish"]').appendChild(Object.assign(document.createElement('b'), { className: 'tab-badge' }));
+  badge.textContent = n;
+  badge.hidden = !n;
+}
+
+function wishThumbUrl(w) {
+  let u = state.wishUrls.get(w.id);
+  if (!u) {
+    u = URL.createObjectURL(w.thumb || w.image);
+    state.wishUrls.set(w.id, u);
+  }
+  return u;
+}
+
 async function reload() {
   for (const u of state.urls.values()) URL.revokeObjectURL(u);
   state.urls.clear();
@@ -827,7 +873,8 @@ $('#adj-next').onclick = async () => {
     d.thumb = await compress(full, THUMB);
     // 文字読み取りは細部が要るので、保存しない高画質版をこの記録の間だけ持っておく
     d.ocrBlob = await im.toBlob(im.scaleDown(full, 1800), 'image/jpeg', 0.85);
-    openForm('new');
+    if (state.addPhotoTo) await addPhotoToRecord(d);
+    else openForm(state.captureFor === 'wish' ? 'wish' : 'new');
   } finally {
     busy(false);
   }
@@ -899,26 +946,39 @@ function setRating(v) {
 }
 
 /** mode: 'new'（写真から新規）| 'bottle'（お酒の情報を編集）| 'tasting'（飲んだ記録の追加・編集） */
+/** mode: 'new' | 'bottle' | 'tasting' | 'wish'（気になる酒を追加）| 'wish-edit'（気になる酒を編集） */
 function openForm(mode, bottleId = null, tastingId = null) {
   state.form = { mode, bottleId, tastingId };
-  const r = bottleId ? findRec(bottleId) : {};
+  const isWish = mode === 'wish' || mode === 'wish-edit';
+  const promoted = mode === 'new' && state.promoteWish ? findWish(state.promoteWish) : null;
+  const r = mode === 'wish-edit' ? findWish(bottleId) : bottleId ? findRec(bottleId) : promoted || {};
   const t = tastingId ? (r.tastings || []).find((x) => x.id === tastingId) : null;
 
   $('#form').reset();
   $('#bottle-fields').hidden = mode === 'tasting';
-  $('#tasting-fields').hidden = mode === 'bottle';
+  $('#tasting-fields').hidden = mode === 'bottle' || isWish;
+  $('#wish-fields').hidden = !isWish;
+  $('#f-fav-wrap').hidden = isWish;
   $('#form-quick').hidden = mode !== 'new';
   $('#tasting-head').hidden = mode === 'tasting';
   $('#form-title').textContent = {
-    new: '③ 記録する',
+    new: promoted ? '飲んだ記録にする' : '記録する',
     bottle: 'お酒の情報を編集',
     tasting: tastingId ? '飲んだ記録を編集' : `「${displayName(r)}」を飲み直す`,
+    wish: '気になる酒に追加',
+    'wish-edit': '気になる酒を編集',
   }[mode];
 
   if (mode !== 'tasting') {
     if (state.formUrl) URL.revokeObjectURL(state.formUrl);
-    state.formUrl = URL.createObjectURL(mode === 'new' ? state.draft.blob : r.image);
-    $('#form-img').src = state.formUrl;
+    const img = mode === 'new' || mode === 'wish' ? state.draft?.blob : r.image;
+    state.formUrl = img ? URL.createObjectURL(img) : null;
+    $('#form-img').hidden = !img;
+    $('.ocr').hidden = !img;
+    if (img) $('#form-img').src = state.formUrl;
+    $('#f-wish-shop').value = r.shop || '';
+    $('#f-wish-note').value = r.note || '';
+    setAmakara(r.smv, r.acidity);
     $('#f-name').value = r.name || '';
     $('#f-brewery').value = r.brewery || '';
     $('#f-type').value = r.type || '';
@@ -973,8 +1033,36 @@ function readBottle() {
     price: num($('#f-price')),
     fav: $('#f-fav').checked,
     tags: [...state.formTags],
+    smv: $('#f-smv').dataset.set ? +$('#f-smv').value : null,
+    acidity: $('#f-acid').dataset.set ? +$('#f-acid').value : null,
   };
 }
+
+// 日本酒度・酸度：スライダーを触るまでは「未入力」
+function setAmakara(smv, acidity) {
+  const set = (el, out, v, fmt) => {
+    if (v === null || v === undefined || v === '') {
+      delete el.dataset.set;
+      out.textContent = '未入力';
+    } else {
+      el.value = v;
+      el.dataset.set = '1';
+      out.textContent = fmt(+el.value);
+    }
+  };
+  set($('#f-smv'), $('#o-smv'), smv, fmtSmv);
+  set($('#f-acid'), $('#o-acid'), acidity, (v) => v.toFixed(1));
+}
+const fmtSmv = (v) => (v > 0 ? `+${v}` : v === 0 ? '±0' : String(v));
+$('#f-smv').addEventListener('input', (e) => {
+  e.target.dataset.set = '1';
+  $('#o-smv').textContent = fmtSmv(+e.target.value);
+});
+$('#f-acid').addEventListener('input', (e) => {
+  e.target.dataset.set = '1';
+  $('#o-acid').textContent = (+e.target.value).toFixed(1);
+});
+$('#amakara-clear').onclick = () => setAmakara(null, null);
 
 function readTasting() {
   return {
@@ -988,8 +1076,44 @@ function readTasting() {
   };
 }
 
+async function saveWish() {
+  const { mode, bottleId } = state.form;
+  const now = Date.now();
+  const b = readBottle();
+  delete b.fav;
+  if (!b.name && !state.draft?.blob && mode === 'wish') {
+    toast('銘柄を入力するか、ラベルを撮ってください');
+    $('#f-name').focus();
+    return;
+  }
+  const old = mode === 'wish-edit' ? findWish(bottleId) : null;
+  let image = old?.image, thumb = old?.thumb;
+  if (!old) {
+    if (state.draft?.blob) ({ blob: image, thumb } = state.draft);
+    else ({ image, thumb } = await drawLabel({ name: b.name, brewery: b.brewery, pref: b.pref, type: b.type }));
+  }
+  const w = {
+    ...(old || { id: uid(), createdAt: now }), ...b, image, thumb, updatedAt: now,
+    shop: $('#f-wish-shop').value.trim(), note: $('#f-wish-note').value.trim(),
+  };
+  try {
+    await db.wish.put(w);
+  } catch (err) {
+    console.error(err);
+    toast('保存に失敗しました（空き容量を確認してください）');
+    return;
+  }
+  state.draft = null;
+  state.captureFor = 'record';
+  await reloadWishes();
+  toast(old ? '更新しました' : '気になる酒に追加しました');
+  history.replaceState({ view: 'wish' }, '', '#wish');
+  go('wish', false);
+}
+
 async function saveForm(quick) {
   const { mode, bottleId, tastingId } = state.form;
+  if (mode === 'wish' || mode === 'wish-edit') return saveWish();
   const now = Date.now();
   let rec;
   if (mode === 'new') {
@@ -1025,11 +1149,19 @@ async function saveForm(quick) {
   }
   lookup.learn(rec);
   state.draft = null;
+  // 気になる酒から移したときは、気になるリストから外す（記録とは混ぜない）
+  let promotedName = '';
+  if (mode === 'new' && state.promoteWish) {
+    promotedName = displayName(findWish(state.promoteWish) || {});
+    await db.wish.del(state.promoteWish);
+    state.promoteWish = null;
+    await reloadWishes();
+  }
   await reload();
   const gained = earnedBadges(state.records).filter((b) => !before.includes(b));
   const done = { new: quick ? 'さっと保存しました。詳細は後から入力できます' : '記録しました', bottle: '更新しました', tasting: tastingId ? '更新しました' : '飲み直しを記録しました' }[mode];
   if (gained.length) celebrate(gained);
-  else toast(done);
+  else toast(promotedName ? `「${promotedName}」を気になるリストから記録に移しました` : done);
   state.detailId = rec.id;
   state.form = { mode: 'new', bottleId: null, tastingId: null };
   history.replaceState({ view: 'list' }, '', '#list');
@@ -1123,6 +1255,7 @@ $('#ocr-out').onclick = (e) => {
 const FIELD_MAP = {
   name: ['#f-name', '銘柄'], brewery: ['#f-brewery', '酒蔵'], type: ['#f-type', '種類'], pref: ['#f-pref', '産地'],
   rice: ['#f-rice', '原料米'], polish: ['#f-polish', '精米歩合'], abv: ['#f-abv', '度数'],
+  smv: ['#f-smv', '日本酒度'], acidity: ['#f-acid', '酸度'],
 };
 
 /** 空いている欄だけを埋め、埋めた項目名を返す（ユーザーの入力は上書きしない） */
@@ -1132,6 +1265,16 @@ function applyFields(data) {
     const v = data[key];
     if (v === undefined || v === null || v === '') continue;
     const el = $(sel);
+    if (key === 'smv' || key === 'acidity') {
+      // スライダーは「未入力」のときだけ埋める
+      if (el.dataset.set) continue;
+      const cur = (sel2) => ($(sel2).dataset.set ? +$(sel2).value : null);
+      if (key === 'smv') setAmakara(v, cur('#f-acid'));
+      else setAmakara(cur('#f-smv'), v);
+      el.classList.add('autofilled');
+      filled.push(label);
+      continue;
+    }
     if (el.value !== '') continue;
     el.value = v;
     if (el.value !== String(v)) continue; // 選択肢にない値
@@ -1203,6 +1346,75 @@ $('#wiki-btn').onclick = async () => {
     btn.disabled = !$('#f-name').value.trim();
   }
 };
+
+// ---------------------------------------------------------------- 気になる酒（飲んだ記録とは別）
+function renderWish() {
+  const ws = [...state.wishes].sort((a, b) => b.createdAt - a.createdAt);
+  $('#wish').innerHTML = `
+    <div class="wish-head">
+      <h2 class="step">気になる酒 <small>${ws.length}本</small></h2>
+      <p class="muted small">お店や旅先で見かけたお酒のメモです。飲んだ記録とは別に保存され、一覧や酒歴の集計には入りません。飲んだら「飲んだ！記録にする」で移せます。</p>
+      <div class="row">
+        <button type="button" class="btn primary" data-wish="capture">${icon('camera')}ラベルを撮って追加</button>
+        <button type="button" class="btn" data-wish="manual">${icon('edit')}名前だけで追加</button>
+      </div>
+    </div>
+    ${ws.length ? `<div class="wish-list">${ws.map((w) => `
+      <article class="wish-card">
+        <img src="${wishThumbUrl(w)}" alt="">
+        <div class="wish-body">
+          <b>${esc(w.name || '名称未入力')}</b>
+          <small>${esc([w.brewery, w.pref && shortPref(w.pref), w.type].filter(Boolean).join(' · '))}</small>
+          <small class="muted">${esc([w.shop, isoDate(new Date(w.createdAt))].filter(Boolean).join(' ／ '))}${w.price != null ? ` ／ ${w.price.toLocaleString()}円` : ''}</small>
+          ${w.note ? `<p>${esc(w.note)}</p>` : ''}
+          <div class="row tight">
+            <button type="button" class="btn primary" data-wish="drink" data-id="${esc(w.id)}">${icon('refill')}飲んだ！記録にする</button>
+            <button type="button" class="link" data-wish="edit" data-id="${esc(w.id)}">編集</button>
+            <button type="button" class="link danger" data-wish="del" data-id="${esc(w.id)}">削除</button>
+          </div>
+        </div>
+      </article>`).join('')}</div>`
+    : talk('気になるお酒を見つけたら、ラベルを撮っておいてね。飲んだら記録に移せるよ。', 'wink', 'center')}`;
+}
+
+$('#wish').onclick = async (e) => {
+  const b = e.target.closest('[data-wish]');
+  if (!b) return;
+  const act = b.dataset.wish;
+  const w = b.dataset.id ? findWish(b.dataset.id) : null;
+  if (act === 'capture') {
+    state.captureFor = 'wish';
+    state.promoteWish = null;
+    go('capture');
+  } else if (act === 'manual') {
+    state.captureFor = 'wish';
+    state.draft = null;
+    openForm('wish');
+  } else if (act === 'edit' && w) openForm('wish-edit', w.id);
+  else if (act === 'drink' && w) {
+    // 気になる酒の写真と情報を使って、飲んだ記録のフォームを開く
+    state.captureFor = 'record';
+    state.promoteWish = w.id;
+    state.draft = { blob: w.image, thumb: w.thumb, ocrBlob: w.image };
+    openForm('new');
+  } else if (act === 'del' && w && await ask(`「${w.name || '名称未入力'}」を気になるリストから削除しますか？`, '削除する')) {
+    await db.wish.del(w.id);
+    await reloadWishes();
+    renderWish();
+  }
+};
+
+// ---------------------------------------------------------------- 設定
+function renderSettings() {
+  renderBackupStatus();
+  const rs = state.records;
+  navigator.storage?.estimate?.().then(({ usage, quota }) => {
+    const photos = rs.reduce((n, r) => n + (r.image?.size || 0) + (r.thumb?.size || 0) + (r.photos || []).reduce((m, ph) => m + (ph.image?.size || 0) + (ph.thumb?.size || 0), 0), 0);
+    const per = rs.length ? Math.round(photos / rs.length / 1024) : 0;
+    $('#storage').textContent = `写真 ${rs.length}本ぶん ${(photos / 1048576).toFixed(1)}MB（1本あたり約${per}KB）／ 使用量 ${(usage / 1048576).toFixed(1)}MB・上限の目安 ${(quota / 1048576).toFixed(0)}MB。` +
+      '写真と記録はこの端末のブラウザの中だけに保存され、ほかの人やサーバーには送られません。機種変更やブラウザのデータ削除に備えて、ときどきバックアップしてください。';
+  }).catch(() => {});
+}
 
 // ---------------------------------------------------------------- 味わいチャート
 const SERIES = ['var(--accent)', 'var(--s2)', 'var(--s3)', 'var(--s4)'];
@@ -1579,13 +1791,6 @@ function renderStats() {
     if (e.key === 'Enter') openPref(e.target);
   });
 
-  renderBackupStatus();
-  navigator.storage?.estimate?.().then(({ usage, quota }) => {
-    const photos = rs.reduce((n, r) => n + (r.image?.size || 0) + (r.thumb?.size || 0), 0);
-    const per = rs.length ? Math.round(photos / rs.length / 1024) : 0;
-    $('#storage').textContent = `写真 ${rs.length}本ぶん ${(photos / 1048576).toFixed(1)}MB（1本あたり約${per}KB）／ 使用量 ${(usage / 1048576).toFixed(1)}MB・上限の目安 ${(quota / 1048576).toFixed(0)}MB。` +
-      '写真と記録はこの端末のブラウザの中だけに保存され、ほかの人やサーバーには送られません。機種変更やブラウザのデータ削除に備えて、ときどきバックアップしてください。';
-  });
 }
 
 // ---------------------------------------------------------------- 写真を軽くする（以前の高画質な写真を圧縮し直す）
@@ -1632,12 +1837,23 @@ const daysSince = (t) => Math.floor((Date.now() - t) / 86400000);
 const lastBackup = () => store.get('lastBackup');   // { at, count, tastings }
 const tastingCount = () => allTastings(state.records).length;
 
+const packPhotos = async (photos) => Promise.all((photos || []).map(async (ph) => ({
+  ...ph, image: await blobToDataUrl(ph.image), thumb: ph.thumb ? await blobToDataUrl(ph.thumb) : null,
+})));
+const unpackPhotos = async (photos) => Promise.all((photos || []).map(async (ph) => ({
+  ...ph, image: await (await fetch(ph.image)).blob(), thumb: ph.thumb ? await (await fetch(ph.thumb)).blob() : null,
+})));
+
 async function buildBackup() {
   const out = [];
-  for (const r of state.records) out.push({ ...r, image: await blobToDataUrl(r.image), thumb: r.thumb ? await blobToDataUrl(r.thumb) : null });
+  for (const r of state.records) {
+    out.push({ ...r, image: await blobToDataUrl(r.image), thumb: r.thumb ? await blobToDataUrl(r.thumb) : null, photos: await packPhotos(r.photos) });
+  }
+  const wishes = [];
+  for (const w of state.wishes) wishes.push({ ...w, image: await blobToDataUrl(w.image), thumb: w.thumb ? await blobToDataUrl(w.thumb) : null });
   const json = JSON.stringify({
-    app: BACKUP_APP, profile: profile.id, version: 2, exportedAt: new Date().toISOString(),
-    count: out.length, records: out,
+    app: BACKUP_APP, profile: profile.id, version: 3, exportedAt: new Date().toISOString(),
+    count: out.length, records: out, wishes,
   });
   const name = `sake-backup-${today()}.txt`;
   return { file: new File([json], name, { type: 'text/plain' }), name };
@@ -1718,10 +1934,17 @@ async function restoreFrom(file) {
     for (const r of data.records) {
       r.image = await (await fetch(r.image)).blob();
       r.thumb = r.thumb ? await (await fetch(r.thumb)).blob() : null;
+      if (r.photos) r.photos = await unpackPhotos(r.photos);
       migrate(r);
       await db.put(r);
       lookup.learn(r);
     }
+    for (const w of data.wishes || []) {
+      w.image = await (await fetch(w.image)).blob();
+      w.thumb = w.thumb ? await (await fetch(w.thumb)).blob() : null;
+      await db.wish.put(w);
+    }
+    await reloadWishes();
     await reload();
     // 戻した直後の状態はバックアップ済みとみなす
     markBackedUp();
@@ -1818,6 +2041,7 @@ async function renderBackupStatus() {
   }
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  await reloadWishes();
   await reload();
   if (!(await db.isPersistent())) {
     $('#temp-banner').hidden = false;
