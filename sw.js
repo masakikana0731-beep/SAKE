@@ -1,9 +1,9 @@
 // アプリ本体をキャッシュしてオフラインでも起動できるようにする
-const CACHE = 'sake-label-book-v5';
+const CACHE = 'sake-label-book-v6';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/app.js', './js/db.js', './js/camera.js', './js/correct.js', './js/data.js', './js/lookup.js', './js/profile.js', './js/profiles/sake.js', './js/profiles/sake-brands.js',
-  './js/model.js', './js/detect.js', './js/card.js', './js/icons.js',
+  './js/model.js', './js/detect.js', './js/card.js', './js/icons.js', './js/mascot.js', './js/character.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png', './icons/favicon-64.png',
 ];

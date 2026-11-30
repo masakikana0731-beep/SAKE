@@ -7,6 +7,7 @@ import { PREFS, OTHER_ORIGINS, PREF_TILES, shortPref } from './data.js';
 import { detectLabel } from './detect.js';
 import { makeCard } from './card.js';
 import { icon, hydrateIcons } from './icons.js';
+import { mascot, talk, characterName } from './mascot.js';
 import {
   uid, isoDate, migrate, sortedTastings, latest, avgRating, avgTaste, lastDate, displayName, allTastings,
 } from './model.js';
@@ -101,6 +102,18 @@ function ask(msg, yes = 'OK') {
 
 const nextFrame = () => new Promise((r) => setTimeout(r, 30));
 
+// ---------------------------------------------------------------- 落款獲得のお祝い
+function celebrate(names) {
+  const badges = profile.badges.filter((b) => names.includes(b.name));
+  $('#celebrate-mascot').innerHTML = mascot('cheers', 'big');
+  $('#celebrate-stamps').innerHTML = badges.map((b, i) =>
+    `<div class="badge on" style="animation-delay:${0.25 + i * 0.18}s"><span class="stamp">${b.icon}</span><b>${b.name}</b><small>${b.desc}</small></div>`).join('');
+  $('#celebrate-msg').textContent = 'おめでとう！ 酒歴の画面で、集めた落款を見られるよ。';
+  $('#celebrate').hidden = false;
+  $('#celebrate-close').focus();
+}
+$('#celebrate-close').onclick = () => ($('#celebrate').hidden = true);
+
 // ---------------------------------------------------------------- 表示設定（文字の大きさ・明るさ）
 function applySettings() {
   const s = store.get('settings', { fs: 'm', theme: 'auto' });
@@ -137,11 +150,11 @@ function installHelp() {
 }
 
 const INTRO = [
-  { icon: 'camera', title: '撮る', body: 'ラベルを撮影するか、写真を選びます。ラベルの四隅は自動で見つけます。' },
-  { icon: 'wand', title: '整える', body: '斜めに写ったラベルをまっすぐに直し、色と明るさを整えます。' },
-  { icon: 'edit', title: '記録する', body: '銘柄を選ぶと酒蔵と産地が自動で入ります。急ぐときは「さっと保存」で写真と★だけ残せます。' },
-  { icon: 'refill', title: '何度でも楽しむ', body: '同じお酒を飲み直したら記録を追加。冷やと燗の違いや、飲み比べもできます。' },
-  { icon: 'download', title: 'ホーム画面に追加', body: '' },
+  { expr: 'wink', title: 'はじめまして', body: `${characterName}です。あなたが飲んだ日本酒を、ラベルの写真といっしょに残すお手伝いをするよ。` },
+  { expr: 'normal', title: '撮る', body: 'ラベルを撮るか、写真を選んでね。ラベルの四隅はわたしが自動で見つけるよ。' },
+  { expr: 'happy', title: '記録する', body: '銘柄を選ぶと、酒蔵と産地を入れておくね。急ぐときは「さっと保存」で写真と評価だけでも大丈夫。' },
+  { expr: 'cheers', title: '何度でも楽しむ', body: '同じお酒を飲み直したら記録を足してね。冷やと燗の違いや、飲み比べもできるよ。' },
+  { expr: 'wink', title: 'ホーム画面に追加', body: '' },
 ];
 let introIndex = 0;
 
@@ -162,7 +175,7 @@ function startIntro() {
 }
 function renderIntro() {
   const s = INTRO[introIndex];
-  $('#intro-slide').innerHTML = `<div class="intro-icon">${icon(s.icon)}</div><p class="intro-no">${String(introIndex + 1).padStart(2, '0')} / ${String(INTRO.length).padStart(2, '0')}</p><h2>${s.title}</h2><p>${esc(s.body || installHelp())}</p>`;
+  $('#intro-slide').innerHTML = `<p class="intro-no">${String(introIndex + 1).padStart(2, '0')} / ${String(INTRO.length).padStart(2, '0')}</p><h2>${s.title}</h2>${talk(esc(s.body || installHelp()), s.expr, 'intro-talk')}`;
   $('#intro-dots').innerHTML = INTRO.map((_, i) => `<i class="${i === introIndex ? 'on' : ''}"></i>`).join('');
   $('#intro-next').textContent = introIndex === INTRO.length - 1 ? 'はじめる' : '次へ';
 }
@@ -313,8 +326,8 @@ function renderList() {
   const empty = $('#empty');
   empty.hidden = list.length > 0;
   empty.innerHTML = state.records.length
-    ? `<div class="empty-mark">${icon('search')}</div><p>条件に合うお酒がありません。</p>`
-    : `<div class="empty-mark"><span class="seal big">酒</span></div><p class="empty-title">最初の一本を、ここに。</p><p>下の <b>撮影</b> からラベルを撮ってみましょう。</p>
+    ? talk('条件に合うお酒が見つからへんかった…。絞り込みを変えてみてね。', 'surprised', 'center')
+    : `${talk('最初の一本、待ってるよ。<br>下の <b>撮影</b> からラベルを撮ってみてね。', 'sleepy', 'center')}
        <div class="resume">
          <p class="muted small">以前の記録をバックアップしてある場合は、そのファイルを読み込むと続きから再開できます。</p>
          <label class="btn">${icon('upload')}バックアップから再開<input type="file" class="vh restore-input" accept=".txt,.json,text/plain,application/json"></label>
@@ -868,7 +881,8 @@ async function saveForm(quick) {
   await reload();
   const gained = earnedBadges(state.records).filter((b) => !before.includes(b));
   const done = { new: quick ? 'さっと保存しました。詳細は後から入力できます' : '記録しました', bottle: '更新しました', tasting: tastingId ? '更新しました' : '飲み直しを記録しました' }[mode];
-  toast(gained.length ? `落款を獲得：${gained.join('、')}` : done);
+  if (gained.length) celebrate(gained);
+  else toast(done);
   state.detailId = rec.id;
   state.form = { mode: 'new', bottleId: null, tastingId: null };
   history.replaceState({ view: 'list' }, '', '#list');
@@ -1352,7 +1366,7 @@ function renderStats() {
 
     <div class="panel">
       <h3>今日の一本</h3>
-      <p class="muted small">お気に入り・高評価の中からランダムにおすすめします</p>
+      ${talk(rs.length ? 'お気に入りと高評価の中から、今日の一本を選んであげるね。' : '記録が増えたら、今日の一本を選んであげるね。', 'wink')}
       <button id="pick" class="btn primary" ${rs.length ? '' : 'disabled'}>${icon('dice')}おすすめを引く</button>
     </div>
 
@@ -1372,9 +1386,9 @@ function renderStats() {
     <div class="panel">
       <h3>あなたの好み</h3>
       ${prof
-        ? `<p class="profile">${esc(prof.label)}</p>${radar([prof.avg], 240, 'small')}
+        ? `${talk(`あなたは <b>${esc(prof.label)}</b> やね！`, 'happy')}${radar([prof.avg], 240, 'small')}
            <p class="muted small">評価4以上の ${prof.n} 回の味わい平均から判定（簡易的な目安です）</p>`
-        : '<p class="muted small">評価4以上の記録が増えると、好みの傾向を表示します。</p>'}
+        : talk('評価4以上の記録が増えたら、あなたの好みを当ててみせるよ。', 'normal')}
     </div>
 
     ${gradeCounts.length ? `<div class="panel"><h3>種類</h3>
@@ -1624,6 +1638,7 @@ async function renderBackupStatus() {
 // ---------------------------------------------------------------- init
 (async function init() {
   hydrateIcons();
+  $('#gate-mascot').innerHTML = mascot('wink');
   applySettings();
   buildForm();
   navigator.storage?.persist?.();

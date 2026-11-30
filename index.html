@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@500;700;900&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=Zen+Old+Mincho:wght@700;900&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -267,7 +267,8 @@
   <div id="gate" class="gate" hidden>
     <div class="gate-box">
       <div id="gate-age">
-        <div class="gate-title"><span class="seal big">酒</span><h2>酒ラベル帳</h2></div>
+        <div id="gate-mascot" class="gate-mascot"></div>
+        <div class="gate-title"><span class="seal">酒</span><h2>酒ラベル帳</h2></div>
         <p class="gate-lead">撮る。整える。書き留める。<br>日本酒のラベルを集める帳面です。</p>
         <p>あなたは20歳以上ですか？</p>
         <div class="row center">
@@ -298,6 +299,15 @@
         <button id="dialog-no" class="btn">キャンセル</button>
         <button id="dialog-yes" class="btn primary">OK</button>
       </div>
+    </div>
+  </div>
+  <div id="celebrate" class="celebrate" hidden>
+    <div class="celebrate-box" role="dialog" aria-labelledby="celebrate-title">
+      <div id="celebrate-mascot"></div>
+      <h2 id="celebrate-title">落款ゲット！</h2>
+      <div id="celebrate-stamps" class="celebrate-stamps"></div>
+      <p id="celebrate-msg" class="muted small"></p>
+      <button id="celebrate-close" class="btn primary">やったー</button>
     </div>
   </div>
   <div id="toast" class="toast" hidden></div>
