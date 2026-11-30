@@ -122,7 +122,9 @@ function applySettings() {
   if (s.theme === 'auto') delete root.dataset.theme;
   else root.dataset.theme = s.theme;
   const light = s.theme === 'light' || (s.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
-  $('meta[name="theme-color"]').content = light ? '#f1f0ec' : '#0e0e0d';
+  // ページによっては theme-color の設定欄がない（claude.ai で開いたときなど）
+  const themeMeta = $('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.content = light ? '#f1f0ec' : '#0e0e0d';
   $$('#settings [data-fs]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.fs === s.fs)));
   $$('#settings [data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === s.theme)));
 }
