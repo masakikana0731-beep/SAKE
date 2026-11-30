@@ -69,7 +69,7 @@ export const glassOrderOf = (name) => Math.min(
 );
 
 // 瓶の形（一升瓶）。胴は x=10〜90 の円筒、肩から首へ細くなる
-const BODY = 'M41 31h18v36c0 20 31 30 31 62v153c0 9-7 16-16 16H26c-9 0-16-7-16-16V129c0-32 31-42 31-62Z';
+const BODY = 'M38 38h24c0 10 1 18 4 30c6 26 24 40 24 82v132c0 9-7 16-16 16H26c-9 0-16-7-16-16V150c0-42 18-56 24-82c3-12 4-20 4-30Z';
 
 export function bottleHtml(r, h, { tag = true } = {}) {
   const g = glassFor(r);
@@ -120,6 +120,8 @@ export function bottleHtml(r, h, { tag = true } = {}) {
       <path d="M39 8h22M39 13h22M39 18h22" stroke="#000" stroke-opacity=".16" stroke-width="1"/>
       <rect x="37" y="26" width="26" height="6" rx="2" fill="${g.cap}"/>
       <rect x="37" y="26" width="26" height="6" rx="2" fill="#000" opacity=".28"/>
+      <rect x="35.5" y="32" width="29" height="7" rx="3" fill="${g.shade}"/>
+      <rect x="35.5" y="32" width="29" height="7" rx="3" fill="url(#${id}c)" opacity=".6"/>
 
       <!-- 胴 -->
       <path d="${BODY}" fill="url(#${id}b)" ${clear ? 'fill-opacity=".86"' : ''}/>
@@ -129,7 +131,7 @@ export function bottleHtml(r, h, { tag = true } = {}) {
       <path d="${BODY}" fill="url(#${id}v)"/>
 
       <!-- 映り込み：左の太い光と、右の細い返り -->
-      <path d="M45 34v33c0 18-23 29-25 57v150" stroke="url(#${id}h)" stroke-width="5.5" fill="none" stroke-linecap="round"/>
+      <path d="M43 42c0 14 0 22-3 32c-6 24-20 38-20 78v122" stroke="url(#${id}h)" stroke-width="5.5" fill="none" stroke-linecap="round"/>
       <path d="M22 140v128" stroke="#fff" stroke-opacity="${clear ? '.28' : '.14'}" stroke-width="1.6" stroke-linecap="round"/>
       <path d="M83 150v118" stroke="#fff" stroke-opacity="${clear ? '.35' : '.2'}" stroke-width="2.2" stroke-linecap="round"/>
 

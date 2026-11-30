@@ -12,7 +12,7 @@ import { SEASONS, currentSeason, seasonOf, isSeasonalTasting } from './season.js
 import { amakaraSvg, amakaraWords } from './amakara.js';
 import { makePoster, makeCsv } from './poster.js';
 import { icon, hydrateIcons } from './icons.js';
-import { mascot, talk, characterName } from './mascot.js';
+import { mascot, talk, characterName, tokkuriSvg, OUTFITS, levelOf, setOutfit } from './mascot.js';
 import { MODES, DEFAULT_MODE, SORTS, DEFAULT_SORT, sortDef, sortRecords, tableHtml, cellarHtml, cellarCols, flowHtml, attachFlow, glassName, glassOrderOf, glassFor, bottleHtml } from './views.js';
 import { buzz, pourTransition, stampFx, petals, countUp } from './fx.js';
 import { swipeBack, longPress, dragToClose } from './gestures.js';
@@ -135,6 +135,26 @@ function celebrate(names) {
 $('#celebrate-close').onclick = () => ($('#celebrate').hidden = true);
 
 // ---------------------------------------------------------------- 表示設定（文字の大きさ・明るさ）
+/** とっくりちゃんの着せ替え：おまかせ（いちばん新しく着られるようになった装い）か、選んだ装い */
+function applyOutfit() {
+  const s = store.get('settings', {});
+  const n = state.records?.length || 0;
+  const lv = levelOf(n);
+  const want = s.outfit || 'auto';
+  const ok = (id) => OUTFITS.find((o) => o.id === id && n >= o.need);
+  setOutfit(want !== 'auto' && ok(want) ? want : lv.latest.id);
+  const host = $('#outfits');
+  if (!host) return;
+  $('#outfit-level').innerHTML = `<b>Lv${lv.level}</b> ${lv.title}${lv.next ? `<small>次の着せ替えまで あと${lv.next.need - n}銘柄</small>` : '<small>すべて着られます</small>'}`;
+  host.innerHTML = [`<button type="button" class="outfit" data-outfit-set="auto" aria-pressed="${want === 'auto' || !ok(want)}"><span class="outfit-auto">おまかせ</span><small>いちばん新しい装い</small></button>`]
+    .concat(OUTFITS.map((o) => {
+      const open = n >= o.need;
+      return `<button type="button" class="outfit" data-outfit-set="${o.id}" aria-pressed="${want === o.id && open}" ${open ? '' : 'disabled'}>
+        <span class="outfit-pic">${tokkuriSvg('normal', undefined, o.id)}</span>
+        <b>${open ? o.name : '？？？'}</b><small>${open ? `Lv${OUTFITS.indexOf(o) + 1} ${o.title}` : `あと${o.need - n}銘柄`}</small></button>`;
+    })).join('');
+}
+
 function applySettings() {
   const s = store.get('settings', { fs: 'm', theme: 'auto' });
   const root = document.documentElement;
@@ -147,6 +167,7 @@ function applySettings() {
   if (themeMeta) themeMeta.content = light ? '#f1f0ec' : '#0e0e0d';
   $$('#settings [data-fs]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.fs === s.fs)));
   $$('#settings [data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === s.theme)));
+  applyOutfit();
   const pal = applyPalette(s.palette);
   $('#palettes').innerHTML = PALETTES.map((x) => `<button type="button" class="palette" data-palette-set="${x.id}" aria-pressed="${x.id === pal}">
     <span class="sw">${x.sw.map((c) => `<i style="background:${c}"></i>`).join('')}</span><span><b>${x.name}</b><small>${x.desc}</small></span></button>`).join('');
@@ -157,7 +178,10 @@ $('#settings').addEventListener('click', (e) => {
   const s = store.get('settings', { fs: 'm', theme: 'auto' });
   if (b.dataset.fs) s.fs = b.dataset.fs;
   else if (b.dataset.themeSet) s.theme = b.dataset.themeSet;
-  else if (b.dataset.paletteSet) {
+  else if (b.dataset.outfitSet) {
+    s.outfit = b.dataset.outfitSet;
+    buzz(8);
+  } else if (b.dataset.paletteSet) {
     s.palette = b.dataset.paletteSet;
     buzz(8);
   } else return;
@@ -315,6 +339,7 @@ async function reload() {
   for (const r of rows) if (migrate(r)) await db.put(r);
   state.records = rows;
   $('#count').textContent = `${rows.length} ${profile.unit}`;
+  applyOutfit();
 }
 
 function thumbUrl(r) {
@@ -1225,6 +1250,7 @@ async function saveForm(quick) {
   }
 
   const before = earnedBadges(state.records);
+  const lvBefore = levelOf(state.records.length).level;
   try {
     await db.put(rec);
   } catch (err) {
@@ -1247,6 +1273,10 @@ async function saveForm(quick) {
   const done = { new: quick ? 'さっと保存しました。詳細は後から入力できます' : '記録しました', bottle: '更新しました', tasting: tastingId ? '更新しました' : '飲み直しを記録しました' }[mode];
   buzz(gained.length ? [20, 60, 30] : 15);
   if (mode === 'new' || (mode === 'tasting' && !tastingId)) stampFx(mode === 'new' ? '記録' : '再会');
+  const lvNow = levelOf(state.records.length);
+  if (lvNow.level > lvBefore && !gained.length) {
+    setTimeout(() => toast(`Lv${lvNow.level}「${lvNow.title}」になったよ！ とっくりちゃんが「${lvNow.latest.name}」を着られるようになりました`), 1400);
+  }
   if (gained.length) celebrate(gained);
   else toast(promotedName ? `「${promotedName}」を気になるリストから記録に移しました` : done);
   state.detailId = rec.id;
@@ -2000,6 +2030,15 @@ function renderStats() {
       <div class="kpi"><b ${avg === '—' ? '' : `data-count="${avg}"`}>${avg}</b><span>平均評価</span></div>
       <div class="kpi"><b><span data-count="${visited}">${visited}</span><small>/47</small></b><span>都道府県</span></div>
     </div>
+
+    ${(() => {
+      const lv = levelOf(rs.length);
+      const prev = lv.latest.need, next = lv.next?.need;
+      const pct = next ? Math.round(((rs.length - prev) / (next - prev)) * 100) : 100;
+      return `<div class="level-bar"><span class="level-badge">Lv${lv.level}</span><span class="level-name">${lv.title}</span>
+        <span class="level-track"><i style="width:${pct}%"></i></span>
+        <small>${lv.next ? `次の着せ替えまで あと${next - rs.length}銘柄` : '着せ替えコンプリート'}</small></div>`;
+    })()}
 
     <div class="panel">
       <h3>今日の一本</h3>

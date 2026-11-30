@@ -1003,7 +1003,7 @@ tr.selected .pick-dot { background: var(--accent); border-color: var(--accent); 
 :root[data-theme="light"][data-palette="izakaya"] { --accent: #b86e12; --accent-ink: #fff; --bg: #fbf5ea; --paper2: #f2e6d2; }
 body { background: linear-gradient(var(--tint), var(--tint)), var(--bg) var(--grain); }
 
-.setting-col { flex-direction: column; align-items: stretch !important; gap: 8px; }
+.setting-col { display: grid; gap: 8px; }
 .palettes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .palette {
   display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; text-align: left;
@@ -1071,3 +1071,27 @@ body.scrolled .appbar { box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
 @media (prefers-reduced-motion: reduce) {
   .mode-cellar::before, .mode-cellar .bottle, .mascot.boing { animation: none; }
 }
+
+/* ---------------------------------------------------------------- とっくりちゃんの着せ替えとレベル */
+.outfit-level { margin-left: 6px; font-size: 13px; color: var(--muted); }
+.outfit-level b { color: var(--accent); font-family: var(--mono); }
+.outfit-level small { display: block; margin: 2px 0 0; font-size: 12px; }
+.outfits { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.outfit {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px 10px; border-radius: 14px;
+  border: 1.5px solid var(--line); background: var(--paper2); color: var(--text); font: inherit; cursor: pointer; text-align: center;
+}
+.outfit[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.outfit:disabled { cursor: default; opacity: .55; }
+.outfit:disabled .outfit-pic { filter: brightness(0) opacity(.35); }
+.outfit-pic { width: 58px; line-height: 0; }
+.outfit-pic svg { width: 100%; height: auto; }
+.outfit-auto { display: grid; place-items: center; height: 70px; font-family: var(--maru); font-weight: 700; color: var(--accent); }
+.outfit b { font-size: 12px; line-height: 1.3; }
+.outfit small { font-size: 10.5px; color: var(--muted); line-height: 1.3; }
+.level-bar { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 10px; margin: 12px 0 16px; padding: 12px 14px; border-radius: 16px; background: var(--paper); border: 1px solid var(--line); }
+.level-badge { font-family: var(--mono); font-weight: 500; font-size: 13px; padding: 2px 8px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); }
+.level-name { font-family: var(--maru); font-weight: 700; }
+.level-track { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--paper2); overflow: hidden; }
+.level-track i { display: block; height: 100%; background: linear-gradient(90deg, var(--sakura), var(--accent)); border-radius: 3px; }
+.level-bar small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
