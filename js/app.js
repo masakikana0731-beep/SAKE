@@ -1641,6 +1641,27 @@ async function renderBackupStatus() {
   $('#gate-mascot').innerHTML = mascot('wink');
   applySettings();
   buildForm();
+  // テスト版（別ページ）のときだけ、試し用の15本を入れる
+  if (window.SAKE_DEMO) {
+    const demo = await import('./demo.js');
+    busy(true, 'テストデータを準備中…');
+    await demo.seedDemo().catch((err) => console.error(err));
+    busy(false);
+    demo.decorateDemo({
+      onReset: async () => {
+        if (!(await ask('テストデータを最初の15本に戻します。テスト版で追加・変更した記録は消えます。', '入れ直す'))) return;
+        busy(true, 'テストデータを準備中…');
+        try {
+          await demo.seedDemo({ force: true });
+          await reload();
+          toast('テストデータを入れ直しました');
+          go('list');
+        } finally {
+          busy(false);
+        }
+      },
+    });
+  }
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   await reload();

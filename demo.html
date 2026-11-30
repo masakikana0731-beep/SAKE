@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>酒ラベル帳 テスト版</title>
+  <meta name="description" content="日本酒のラベルを撮影・補正・記録して楽しむアプリ">
+  <meta name="theme-color" content="#0e0e0d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/favicon-64.png" type="image/png" sizes="64x64">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=Zen+Old+Mincho:wght@700;900&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="appbar">
+    <h1 class="brand"><span class="seal">酒</span>酒ラベル帳</h1>
+    <span id="count" class="count"></span>
+  </header>
+
+  <main>
+    <!-- コレクション -->
+    <section id="view-list" class="view">
+      <div id="backup-banner" class="banner" hidden>
+        <p id="backup-banner-msg"></p>
+        <div class="row tight">
+          <button id="banner-later" class="btn ghost">あとで</button>
+          <button id="banner-backup" class="btn primary"><i data-icon="send"></i>バックアップする</button>
+        </div>
+      </div>
+      <div class="toolbar">
+        <input id="q" type="search" placeholder="銘柄・酒蔵・メモ・タグで検索">
+        <div class="toolbar-row">
+          <select id="filter-tag" aria-label="絞り込み"><option value="">すべて</option></select>
+          <select id="sort" aria-label="並べ替え">
+            <option value="new">新しい順</option>
+            <option value="old">古い順</option>
+            <option value="rating">評価順</option>
+            <option value="count">飲んだ回数順</option>
+            <option value="name">名前順</option>
+          </select>
+          <button id="fav-only" class="chip icon-only" aria-pressed="false" aria-label="お気に入りのみ" title="お気に入りのみ"><i data-icon="heart"></i></button>
+          <button id="compare-mode" class="chip" aria-pressed="false"><i data-icon="compare"></i>比べる</button>
+        </div>
+        <p id="list-filter-note" class="muted small" hidden></p>
+      </div>
+      <div id="grid" class="grid"></div>
+      <div id="empty" class="empty" hidden></div>
+      <div id="compare-bar" class="compare-bar" hidden>
+        <span id="compare-count">2〜4本を選んでください</span>
+        <button id="compare-go" class="btn primary" disabled>比べる</button>
+      </div>
+    </section>
+
+    <!-- カメラ -->
+    <section id="view-capture" class="view" hidden>
+      <div class="camera">
+        <video id="video" playsinline muted autoplay></video>
+        <div class="guide"><span>ラベルを枠に合わせて</span></div>
+        <p id="cam-msg" class="cam-msg"></p>
+        <button id="torch" class="torch" hidden aria-label="ライト"><i data-icon="flash"></i></button>
+      </div>
+      <div class="cam-controls">
+        <label class="btn ghost"><i data-icon="image"></i>写真を選ぶ<input type="file" id="file-pick" accept="image/*" class="vh"></label>
+        <button id="shutter" class="shutter" aria-label="撮影" disabled></button>
+        <label class="btn ghost"><i data-icon="camera"></i>カメラアプリ<input type="file" id="file-cam" accept="image/*" capture="environment" class="vh"></label>
+      </div>
+      <p class="sample-row"><button id="sample-btn" class="btn ghost"><i data-icon="flask"></i>サンプル画像で試す</button></p>
+    </section>
+
+    <!-- 補正① 四隅 -->
+    <section id="view-crop" class="view" hidden>
+      <h2 class="step"><span class="step-no">壱</span>ラベルの四隅を合わせる</h2>
+      <p id="crop-hint" class="hint">丸い点をドラッグして、ラベルの角に合わせてください（台形補正されます）</p>
+      <div class="stage-wrap">
+        <div class="stage">
+          <canvas id="crop-canvas"></canvas>
+          <svg id="crop-svg" preserveAspectRatio="none"></svg>
+          <canvas id="loupe" width="120" height="120" hidden></canvas>
+        </div>
+      </div>
+      <div class="row">
+        <button id="crop-auto" class="btn"><i data-icon="wand"></i>自動で合わせる</button>
+        <button id="crop-full" class="btn"><i data-icon="expand"></i>画像全体</button>
+        <button id="crop-next" class="btn primary">補正へ<i data-icon="arrow-right"></i></button>
+      </div>
+    </section>
+
+    <!-- 補正② 色 -->
+    <section id="view-adjust" class="view" hidden>
+      <h2 class="step"><span class="step-no">弐</span>色と明るさを整える</h2>
+      <div class="stage-wrap"><canvas id="adj-canvas" class="adj-canvas"></canvas></div>
+      <div class="panel">
+        <label class="check"><input type="checkbox" id="adj-auto" checked> 自動補正（ホワイトバランス・コントラスト）</label>
+        <label class="check"><input type="checkbox" id="adj-sharp"> シャープ（文字をくっきり）</label>
+        <label class="slider">明るさ<input type="range" id="adj-bright" min="-60" max="60" value="0"></label>
+        <label class="slider">コントラスト<input type="range" id="adj-contrast" min="-50" max="50" value="0"></label>
+        <label class="slider">彩度<input type="range" id="adj-sat" min="-50" max="50" value="0"></label>
+      </div>
+      <div class="row">
+        <button id="adj-back" class="btn"><i data-icon="arrow-left"></i>四隅</button>
+        <button id="adj-rotate" class="btn"><i data-icon="rotate"></i>90°</button>
+        <button id="adj-orig" class="btn"><i data-icon="eye"></i>元画像</button>
+        <button id="adj-next" class="btn primary">記録へ<i data-icon="arrow-right"></i></button>
+      </div>
+    </section>
+
+    <!-- 記録フォーム（新規／お酒の情報の編集／飲んだ記録の追加・編集を切り替える） -->
+    <section id="view-form" class="view" hidden>
+      <h2 id="form-title" class="step">記録する</h2>
+      <form id="form" autocomplete="off">
+        <div id="bottle-fields" class="fields">
+          <img id="form-img" class="form-img" alt="ラベル画像">
+          <div class="ocr">
+            <button type="button" id="ocr-btn" class="btn"><i data-icon="search"></i>ラベルの文字を読み取る<small class="beta">β</small></button>
+            <p id="ocr-status" class="muted small"></p>
+            <div id="ocr-out" class="chips"></div>
+          </div>
+
+          <label>銘柄<input id="f-name" list="brand-list" placeholder="例：獺祭（候補から選ぶと自動入力）"></label>
+          <datalist id="brand-list"></datalist>
+          <div class="assist">
+            <div class="row tight">
+              <button type="button" id="wiki-btn" class="btn" disabled><i data-icon="globe"></i>ネットで調べる</button>
+              <a id="google-link" class="btn ghost disabled" target="_blank" rel="noopener">Googleで検索<i data-icon="external"></i></a>
+            </div>
+            <p id="assist-status" class="muted small"></p>
+            <div id="wiki-out"></div>
+          </div>
+          <label>酒蔵<input id="f-brewery" placeholder="例：旭酒造"></label>
+          <div class="grid2">
+            <label>種類<input id="f-type" list="type-list" placeholder="例：純米大吟醸"></label>
+            <label>産地<select id="f-pref"></select></label>
+          </div>
+          <datalist id="type-list"></datalist>
+          <label>原料米<input id="f-rice" list="rice-list" placeholder="例：山田錦"></label>
+          <datalist id="rice-list"></datalist>
+          <div class="grid3">
+            <label>精米歩合 %<input id="f-polish" type="number" inputmode="decimal" min="1" max="100"></label>
+            <label>度数 %<input id="f-abv" type="number" inputmode="decimal" step="0.1" min="0" max="100"></label>
+            <label>価格 円<input id="f-price" type="number" inputmode="numeric" min="0"></label>
+          </div>
+          <fieldset>
+            <legend>タグ</legend>
+            <div id="tag-chips" class="chips"></div>
+            <input id="f-tag-new" placeholder="新しいタグを入力して Enter">
+          </fieldset>
+          <label class="check"><input type="checkbox" id="f-fav"> また飲みたい（お気に入り）</label>
+        </div>
+
+        <div id="tasting-fields" class="fields">
+          <h3 id="tasting-head" class="sub-head">飲んだ記録</h3>
+          <div class="grid2">
+            <label>飲んだ日<input id="f-date" type="date"></label>
+            <label>場所・お店<input id="f-place" placeholder="例：自宅 / ○○酒場"></label>
+          </div>
+          <fieldset>
+            <legend>評価</legend>
+            <div id="rating" class="rating"></div>
+          </fieldset>
+          <fieldset>
+            <legend>飲み方・温度</legend>
+            <div id="temps" class="chips"></div>
+          </fieldset>
+          <fieldset>
+            <legend>味わい</legend>
+            <label class="check small"><input type="checkbox" id="f-taste-on" checked> 味わいを記録する</label>
+            <div id="taste" class="taste"></div>
+          </fieldset>
+          <label>合わせた料理<input id="f-pairing" placeholder="例：刺身、おでん"></label>
+          <label>メモ・感想<textarea id="f-notes" rows="3" placeholder="香り、余韻、誰と飲んだか…"></textarea></label>
+        </div>
+
+        <div class="row sticky">
+          <button type="button" id="form-cancel" class="btn"><i data-icon="arrow-left"></i>戻る</button>
+          <button type="button" id="form-quick" class="btn"><i data-icon="bolt"></i>さっと保存</button>
+          <button type="submit" class="btn primary">保存</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- 詳細 -->
+    <section id="view-detail" class="view" hidden>
+      <div id="detail"></div>
+    </section>
+
+    <!-- 飲み比べ -->
+    <section id="view-compare" class="view" hidden>
+      <h2 class="step">飲み比べ</h2>
+      <div id="compare"></div>
+    </section>
+
+    <!-- 酒歴 -->
+    <section id="view-stats" class="view" hidden>
+      <div id="stats"></div>
+
+      <div class="panel" id="settings">
+        <h3>表示の設定</h3>
+        <div class="setting">
+          <span>文字の大きさ</span>
+          <div class="seg" role="group" aria-label="文字の大きさ">
+            <button type="button" data-fs="m">標準</button><button type="button" data-fs="l">大</button><button type="button" data-fs="xl">特大</button>
+          </div>
+        </div>
+        <div class="setting">
+          <span>画面の明るさ</span>
+          <div class="seg" role="group" aria-label="画面の明るさ">
+            <button type="button" data-theme-set="auto">端末に合わせる</button><button type="button" data-theme-set="light">明るい</button><button type="button" data-theme-set="dark">暗い</button>
+          </div>
+        </div>
+        <div class="row"><button id="show-intro" class="btn">使い方をもう一度見る</button></div>
+      </div>
+
+      <div class="panel" id="backup">
+        <h3>バックアップ</h3>
+        <p id="backup-status" class="backup-status"></p>
+        <p class="muted small">記録と写真を1つのファイルにまとめます。LINE の自分だけのトークや Keep メモに送っておけば、機種変更やデータが消えたときも、そのファイルを読み込むだけで続きから再開できます。</p>
+        <div class="row">
+          <button id="backup-share" class="btn primary"><i data-icon="send"></i>LINEなどに送る</button>
+          <button id="backup-save" class="btn"><i data-icon="download"></i>ファイルに保存</button>
+          <label class="btn"><i data-icon="upload"></i>バックアップから再開<input type="file" class="vh restore-input" accept=".txt,.json,text/plain,application/json"></label>
+        </div>
+        <details class="howto">
+          <summary>LINE に保存する方法</summary>
+          <ol>
+            <li>「LINEなどに送る」を押します。</li>
+            <li>出てきた一覧から <b>LINE</b> を選びます。</li>
+            <li>送り先に、自分だけのトーク（自分1人のグループ）か <b>Keep メモ</b> を選んで送信します。</li>
+          </ol>
+          <p class="muted small">LINE が一覧に出ないときは「ファイルに保存」で保存してから、LINE のトークでファイルを添付して送ってください。</p>
+        </details>
+        <details class="howto">
+          <summary>バックアップから再開する方法</summary>
+          <ol>
+            <li>LINE で送ったバックアップファイルを開き、<b>スマホに保存</b>します（iPhone は共有ボタン →「"ファイル"に保存」、Android は「保存」）。</li>
+            <li>このアプリで「バックアップから再開」を押し、保存したファイル（sake-backup-….txt）を選びます。</li>
+            <li>内容を確認して「再開する」を押すと、記録と写真が戻ります。</li>
+          </ol>
+          <p class="muted small">同じ記録は上書きされ、それ以外の記録はそのまま残ります。</p>
+        </details>
+      </div>
+
+      <div class="panel">
+        <h3>データ</h3>
+        <p id="storage" class="muted small"></p>
+        <div class="row">
+          <button id="shrink" class="btn"><i data-icon="compress"></i>写真を軽くする</button>
+        </div>
+      </div>
+
+      <p class="notice">お酒は20歳になってから。飲酒運転は法律で禁止されています。妊娠中・授乳期の飲酒は、胎児・乳児の発育に悪影響を与えるおそれがあります。お酒はほどほどに。</p>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button class="tab" data-view="list"><i data-icon="collection"></i><span>コレクション</span></button>
+    <button class="tab capture" data-view="capture"><span class="shutter-tab"><i data-icon="camera"></i></span><span>撮影</span></button>
+    <button class="tab" data-view="stats"><i data-icon="journal"></i><span>酒歴</span></button>
+  </nav>
+
+  <!-- 年齢確認・はじめての案内 -->
+  <div id="gate" class="gate" hidden>
+    <div class="gate-box">
+      <div id="gate-age">
+        <div id="gate-mascot" class="gate-mascot"></div>
+        <div class="gate-title"><span class="seal">酒</span><h2>酒ラベル帳</h2></div>
+        <p class="gate-lead">撮る。整える。書き留める。<br>日本酒のラベルを集める帳面です。</p>
+        <p>あなたは20歳以上ですか？</p>
+        <div class="row center">
+          <button id="age-no" class="btn">いいえ</button>
+          <button id="age-yes" class="btn primary">はい、20歳以上です</button>
+        </div>
+        <p class="notice">お酒は20歳になってから。飲酒運転は法律で禁止されています。</p>
+      </div>
+      <div id="gate-under" hidden>
+                <h2>20歳になってからご利用ください</h2>
+        <p>このアプリはお酒の記録を目的としているため、20歳未満の方はご利用いただけません。</p>
+      </div>
+      <div id="gate-intro" hidden>
+        <div id="intro-slide" class="intro-slide"></div>
+        <div id="intro-dots" class="dots"></div>
+        <div class="row center">
+          <button id="intro-skip" class="btn ghost">スキップ</button>
+          <button id="intro-next" class="btn primary">次へ</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="dialog" class="dialog" hidden>
+    <div class="dialog-box" role="alertdialog" aria-labelledby="dialog-msg">
+      <p id="dialog-msg"></p>
+      <div class="row">
+        <button id="dialog-no" class="btn">キャンセル</button>
+        <button id="dialog-yes" class="btn primary">OK</button>
+      </div>
+    </div>
+  </div>
+  <div id="celebrate" class="celebrate" hidden>
+    <div class="celebrate-box" role="dialog" aria-labelledby="celebrate-title">
+      <div id="celebrate-mascot"></div>
+      <h2 id="celebrate-title">落款ゲット！</h2>
+      <div id="celebrate-stamps" class="celebrate-stamps"></div>
+      <p id="celebrate-msg" class="muted small"></p>
+      <button id="celebrate-close" class="btn primary">やったー</button>
+    </div>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+  <div id="busy" class="busy" hidden><div class="spinner"></div><p id="busy-msg">処理中…</p></div>
+
+  <!-- テスト版：初回に試し用の15本を入れる -->
+  <script>window.SAKE_DEMO = true;</script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
