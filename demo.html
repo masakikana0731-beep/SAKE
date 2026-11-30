@@ -39,15 +39,14 @@
         <div id="viewmode" class="viewmode" role="group" aria-label="表示の切り替え"></div>
         <input id="q" type="search" placeholder="銘柄・酒蔵・メモ・タグで検索">
         <div class="toolbar-row">
-          <select id="filter-tag" aria-label="絞り込み"><option value="">すべて</option></select>
+          <button type="button" id="filter-open" class="chip filter-open"><i data-icon="filter"></i>絞り込み<b id="filter-count" class="count-badge" hidden></b></button>
           <div class="sortbox">
             <select id="sort-key" aria-label="並べ替えの項目"></select>
             <button type="button" id="sort-dir" class="chip">並び順</button>
           </div>
-          <button id="fav-only" class="chip icon-only" aria-pressed="false" aria-label="お気に入りのみ" title="お気に入りのみ"><i data-icon="heart"></i></button>
           <button id="compare-mode" class="chip" aria-pressed="false"><i data-icon="compare"></i>比べる</button>
         </div>
-        <p id="list-filter-note" class="muted small" hidden></p>
+        <div id="active-filters" class="active-filters" hidden></div>
       </div>
       <div id="grid" class="grid"></div>
       <div id="empty" class="empty" hidden></div>
@@ -288,6 +287,20 @@
           <button id="intro-skip" class="btn ghost">スキップ</button>
           <button id="intro-next" class="btn primary">次へ</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="filter-sheet" class="sheet" hidden>
+    <div class="sheet-box" role="dialog" aria-modal="true" aria-labelledby="filter-title">
+      <div class="sheet-head">
+        <h2 id="filter-title">絞り込み</h2>
+        <button type="button" id="filter-close" class="btn ghost" aria-label="閉じる"><i data-icon="close"></i></button>
+      </div>
+      <div id="filter-body" class="sheet-body"></div>
+      <div class="sheet-foot">
+        <button type="button" id="filter-reset" class="btn">すべて解除</button>
+        <button type="button" id="filter-apply" class="btn primary">表示する</button>
       </div>
     </div>
   </div>

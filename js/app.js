@@ -8,7 +8,8 @@ import { detectLabel } from './detect.js';
 import { makeCard } from './card.js';
 import { icon, hydrateIcons } from './icons.js';
 import { mascot, talk, characterName } from './mascot.js';
-import { MODES, DEFAULT_MODE, SORTS, DEFAULT_SORT, sortDef, sortRecords, tableHtml, cellarHtml, cellarCols, flowHtml, attachFlow } from './views.js';
+import { MODES, DEFAULT_MODE, SORTS, DEFAULT_SORT, sortDef, sortRecords, tableHtml, cellarHtml, cellarCols, flowHtml, attachFlow, glassName, glassOrderOf } from './views.js';
+import * as filters from './filters.js';
 import {
   uid, isoDate, migrate, sortedTastings, latest, avgRating, avgTaste, lastDate, displayName, allTastings,
 } from './model.js';
@@ -59,8 +60,7 @@ const state = {
   form: { mode: 'new', bottleId: null, tastingId: null },
   formTags: new Set(),
   detailId: null,
-  favOnly: false,
-  prefFilter: '',
+  filter: filters.emptyFilter(),
   compareMode: false,
   compareSel: new Set(),
   formUrl: null,
@@ -274,38 +274,113 @@ const earnedBadges = (records) => {
 const allTags = () => [...new Set(state.records.flatMap((r) => r.tags || []))];
 
 // ---------------------------------------------------------------- list
-function renderTagFilter() {
-  const sel = $('#filter-tag');
-  const cur = sel.value;
-  const quickN = state.records.filter((r) => r.quick).length;
-  sel.innerHTML = '<option value="">すべて</option>' +
-    (quickN ? `<option value="__quick">詳細未入力（${quickN}）</option>` : '') +
-    allTags().map((t) => `<option value="${esc(t)}">#${esc(t)}</option>`).join('');
-  sel.value = [...sel.options].some((o) => o.value === cur) ? cur : '';
-}
+// ---------------------------------------------------------------- 絞り込み
+const filterHelpers = () => ({
+  ...viewHelpers(), glassName, glassOrderOf, isWarm: profile.isWarm, isCold: profile.isCold,
+});
 
-function renderList() {
-  renderTagFilter();
+function filtered() {
   const q = $('#q').value.trim().toLowerCase();
-  const tag = $('#filter-tag').value;
-  let list = state.records.filter((r) =>
-    (!tag || (tag === '__quick' ? r.quick : (r.tags || []).includes(tag))) &&
-    (!state.favOnly || r.fav) &&
-    (!state.prefFilter || r.pref === state.prefFilter) &&
+  const h = filterHelpers();
+  return state.records.filter((r) =>
+    filters.matches(r, state.filter, h) &&
     (!q || [r.name, r.brewery, r.type, r.pref, r.rice, ...(r.tags || []),
       ...(r.tastings || []).flatMap((t) => [t.notes, t.place, t.pairing])].join(' ').toLowerCase().includes(q)));
+}
+
+function renderActiveFilters() {
+  const opts = filters.options(state.records, filterHelpers());
+  const chips = filters.activeChips(state.filter, opts);
+  const box = $('#active-filters');
+  box.hidden = !chips.length;
+  box.innerHTML = chips.map((c) =>
+    `<button type="button" class="chip on" data-remove-g="${c.g}" data-remove-v="${esc(c.v)}" aria-label="${esc(c.label)} を外す">${esc(c.label)}${icon('close')}</button>`).join('') +
+    (chips.length > 1 ? '<button type="button" class="link" data-remove-all>すべて解除</button>' : '');
+  const n = filters.activeCount(state.filter);
+  $('#filter-count').hidden = !n;
+  $('#filter-count').textContent = n;
+  $('#filter-open').classList.toggle('on', !!n);
+}
+
+function removeFilter(g, v) {
+  if (g === 'rating') state.filter.rating = 0;
+  else state.filter[g].delete(v);
+}
+
+$('#active-filters').onclick = (e) => {
+  if (e.target.closest('[data-remove-all]')) {
+    state.filter = filters.emptyFilter();
+    renderList();
+    return;
+  }
+  const b = e.target.closest('[data-remove-g]');
+  if (!b) return;
+  removeFilter(b.dataset.removeG, b.dataset.removeV);
+  renderList();
+};
+
+function renderFilterSheet() {
+  const opts = filters.options(state.records, filterHelpers());
+  const f = state.filter;
+  $('#filter-body').innerHTML = filters.GROUPS.map((g) => {
+    const list = opts[g.key];
+    if (!list.length || (g.key === 'rating' && !state.records.some((r) => avgRating(r)))) return '';
+    const chips = list.map((o) => {
+      const on = g.key === 'rating' ? f.rating === o.value : f[g.key].has(o.value);
+      return `<button type="button" class="chip" data-g="${g.key}" data-v="${esc(o.value)}" aria-pressed="${on}">${esc(o.label)}<small>${o.n}</small></button>`;
+    }).join('');
+    return `<section class="filter-group"><h3>${g.label}</h3><div class="chips">${chips}</div></section>`;
+  }).join('') || '<p class="muted small">記録が増えると、絞り込みの項目が出てきます。</p>';
+  const n = filtered().length;
+  $('#filter-apply').textContent = `${n}本を表示`;
+  $('#filter-apply').disabled = n === 0;
+}
+
+$('#filter-open').onclick = () => {
+  renderFilterSheet();
+  $('#filter-sheet').hidden = false;
+};
+const closeFilter = () => ($('#filter-sheet').hidden = true);
+$('#filter-close').onclick = closeFilter;
+$('#filter-apply').onclick = closeFilter;
+$('#filter-sheet').onclick = (e) => {
+  if (e.target === e.currentTarget) closeFilter(); // 外側をタップで閉じる
+};
+$('#filter-reset').onclick = () => {
+  state.filter = filters.emptyFilter();
+  renderList();
+  renderFilterSheet();
+};
+$('#filter-body').onclick = (e) => {
+  const b = e.target.closest('[data-g]');
+  if (!b) return;
+  const g = b.dataset.g;
+  if (g === 'rating') state.filter.rating = state.filter.rating === Number(b.dataset.v) ? 0 : Number(b.dataset.v);
+  else {
+    const set = state.filter[g];
+    const v = b.dataset.v;
+    if (set.has(v)) set.delete(v);
+    else set.add(v);
+  }
+  state.flowId = null;
+  renderList(); // 後ろの一覧もすぐ変わる
+  renderFilterSheet();
+};
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#filter-sheet').hidden) closeFilter();
+});
+
+function renderList() {
+  let list = filtered();
+  renderActiveFilters();
+  // 絞り込み中は「表示中 / 全体」を出す
+  $('#count').textContent = list.length === state.records.length
+    ? `${state.records.length} ${profile.unit}`
+    : `${list.length} / ${state.records.length} ${profile.unit}`;
 
   // 並べ替えはどの表示でも共通（リストの見出し・並べ替えの欄のどちらからでも変えられる）
   list = sortRecords(list, state.sort, viewHelpers());
   syncSortUI();
-
-  const note = $('#list-filter-note');
-  note.hidden = !state.prefFilter;
-  note.innerHTML = state.prefFilter ? `産地：${esc(state.prefFilter)} で絞り込み中 <button type="button" class="link" id="clear-pref">解除</button>` : '';
-  $('#clear-pref')?.addEventListener('click', () => {
-    state.prefFilter = '';
-    renderList();
-  });
 
   renderCollection(list);
 
@@ -419,7 +494,6 @@ $('#viewmode').onclick = (e) => {
   renderList();
 };
 $('#q').oninput = renderList;
-$('#filter-tag').onchange = renderList;
 function setSort(sort) {
   state.sort = sort;
   state.flowId = null; // 並べ替えたら、フローは先頭から
@@ -437,11 +511,6 @@ function syncSortUI() {
 }
 $('#sort-key').onchange = (e) => setSort({ key: e.target.value, dir: sortDef(e.target.value).dir });
 $('#sort-dir').onclick = () => setSort({ ...state.sort, dir: state.sort.dir === 'asc' ? 'desc' : 'asc' });
-$('#fav-only').onclick = (e) => {
-  state.favOnly = !state.favOnly;
-  e.currentTarget.setAttribute('aria-pressed', state.favOnly);
-  renderList();
-};
 $('#compare-mode').onclick = (e) => {
   state.compareMode = !state.compareMode;
   // 比べるときは、選びやすいリスト表示に切り替える
@@ -1501,7 +1570,8 @@ function renderStats() {
       toast(`${p}のお酒はまだありません`);
       return;
     }
-    state.prefFilter = p;
+    state.filter = filters.emptyFilter();
+    state.filter.pref.add(p);
     go('list');
   };
   $('.japan').addEventListener('click', (e) => openPref(e.target));

@@ -34,6 +34,7 @@ const P = {
   bottle: '<path d="M10.5 2.5h3v3.2c0 1.6 3.5 2.6 3.5 6.3v8.3a1.2 1.2 0 0 1-1.2 1.2H8.2A1.2 1.2 0 0 1 7 20.3V12c0-3.7 3.5-4.7 3.5-6.3Z"/><rect x="9" y="12.5" width="6" height="5" rx=".6"/>',
   'sort-asc': '<path d="M7 19V5M3.5 8.5 7 5l3.5 3.5"/><path d="M13 7h3M13 12h5M13 17h7"/>',
   'sort-desc': '<path d="M7 5v14M3.5 15.5 7 19l3.5-3.5"/><path d="M13 7h7M13 12h5M13 17h3"/>',
+  filter: '<path d="M4 5h16l-6.2 7.4v5.4l-3.6 1.7v-7.1Z"/>',
   flow: '<rect x="8" y="5" width="8" height="14" rx="1.2"/><path d="M5.5 7.5 3 8.5v7l2.5 1M18.5 7.5l2.5 1v7l-2.5 1"/>',
 };
 
