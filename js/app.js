@@ -8,7 +8,7 @@ import { detectLabel } from './detect.js';
 import { makeCard } from './card.js';
 import { icon, hydrateIcons } from './icons.js';
 import { mascot, talk, characterName } from './mascot.js';
-import { MODES, DEFAULT_MODE, tableHtml, sortForTable, cellarHtml, cellarCols, flowHtml, attachFlow } from './views.js';
+import { MODES, DEFAULT_MODE, SORTS, DEFAULT_SORT, sortDef, sortRecords, tableHtml, cellarHtml, cellarCols, flowHtml, attachFlow } from './views.js';
 import {
   uid, isoDate, migrate, sortedTastings, latest, avgRating, avgTaste, lastDate, displayName, allTastings,
 } from './model.js';
@@ -69,7 +69,7 @@ const state = {
   lastField: null,
   reviewYear: new Date().getFullYear(),
   viewMode: DEFAULT_MODE,
-  tableSort: { key: 'last', dir: 'desc' },
+  sort: { ...DEFAULT_SORT },
   flowId: null,
   flowCtl: null,
 };
@@ -288,7 +288,6 @@ function renderList() {
   renderTagFilter();
   const q = $('#q').value.trim().toLowerCase();
   const tag = $('#filter-tag').value;
-  const sort = $('#sort').value;
   let list = state.records.filter((r) =>
     (!tag || (tag === '__quick' ? r.quick : (r.tags || []).includes(tag))) &&
     (!state.favOnly || r.fav) &&
@@ -296,14 +295,9 @@ function renderList() {
     (!q || [r.name, r.brewery, r.type, r.pref, r.rice, ...(r.tags || []),
       ...(r.tastings || []).flatMap((t) => [t.notes, t.place, t.pairing])].join(' ').toLowerCase().includes(q)));
 
-  const cmp = {
-    new: (a, b) => lastDate(b).localeCompare(lastDate(a)) || b.createdAt - a.createdAt,
-    old: (a, b) => lastDate(a).localeCompare(lastDate(b)) || a.createdAt - b.createdAt,
-    rating: (a, b) => avgRating(b) - avgRating(a) || b.createdAt - a.createdAt,
-    count: (a, b) => (b.tastings?.length || 0) - (a.tastings?.length || 0) || b.createdAt - a.createdAt,
-    name: (a, b) => displayName(a).localeCompare(displayName(b), 'ja'),
-  }[sort];
-  list = list.sort(cmp);
+  // 並べ替えはどの表示でも共通（リストの見出し・並べ替えの欄のどちらからでも変えられる）
+  list = sortRecords(list, state.sort, viewHelpers());
+  syncSortUI();
 
   const note = $('#list-filter-note');
   note.hidden = !state.prefFilter;
@@ -329,8 +323,11 @@ function renderList() {
 }
 
 // 表示モードごとに描き分ける
+const TYPE_ORDER = new Map(profile.types.map((t, i) => [t, i]));
 const viewHelpers = () => ({
   esc, thumbUrl, displayName, stars, avgRating, lastDate, shortPref, icon,
+  typeOrder: (t) => TYPE_ORDER.get(t) ?? 999, // 種類は格付け順（純米大吟醸 → 普通酒）
+  prefOrder: (p) => (PREFS.includes(p) ? PREFS.indexOf(p) : 99), // 産地は北から南
   compareMode: state.compareMode, compareSel: state.compareSel,
 });
 
@@ -338,12 +335,11 @@ function renderCollection(list) {
   const mode = state.viewMode;
   const host = $('#grid');
   host.className = `collection mode-${mode}${state.compareMode ? ' selecting' : ''}`;
-  $('#sort').hidden = mode === 'list'; // リストは見出しで並べ替える
   $$('#viewmode [data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
   const h = viewHelpers();
   state.flowCtl = null;
   if (!list.length) host.innerHTML = '';
-  else if (mode === 'list') host.innerHTML = tableHtml(sortForTable(list, state.tableSort, h), h, state.tableSort);
+  else if (mode === 'list') host.innerHTML = tableHtml(list, h, state.sort);
   else if (mode === 'flow') {
     host.innerHTML = flowHtml(list, h);
     setupFlow(list);
@@ -384,15 +380,11 @@ function updateCompareBar() {
 }
 
 $('#grid').onclick = (e) => {
-  // リストの見出し：同じ列なら昇順・降順を入れ替え、別の列なら文字は昇順・数値は降順から
+  // リストの見出し：同じ列なら昇順・降順を入れ替え、別の列ならその項目のふだんの向きから
   const sortBtn = e.target.closest('[data-sort]');
   if (sortBtn) {
     const key = sortBtn.dataset.sort;
-    state.tableSort = state.tableSort.key === key
-      ? { key, dir: state.tableSort.dir === 'asc' ? 'desc' : 'asc' }
-      : { key, dir: ['name', 'type', 'pref'].includes(key) ? 'asc' : 'desc' };
-    store.set('tableSort', state.tableSort);
-    renderList();
+    setSort(state.sort.key === key ? { key, dir: state.sort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: sortDef(key).dir });
     return;
   }
   if (e.target.closest('[data-flow]')) return;
@@ -428,7 +420,23 @@ $('#viewmode').onclick = (e) => {
 };
 $('#q').oninput = renderList;
 $('#filter-tag').onchange = renderList;
-$('#sort').onchange = renderList;
+function setSort(sort) {
+  state.sort = sort;
+  state.flowId = null; // 並べ替えたら、フローは先頭から
+  store.set('sort', sort);
+  renderList();
+}
+function syncSortUI() {
+  const def = sortDef(state.sort.key);
+  $('#sort-key').value = def.key;
+  const asc = state.sort.dir === 'asc';
+  // 「昇順／降順」より伝わりやすいよう、項目に合わせた言葉にする
+  const label = def.words[asc ? 0 : 1];
+  $('#sort-dir').innerHTML = `${icon(asc ? 'sort-asc' : 'sort-desc')}<span>${label}</span>`;
+  $('#sort-dir').setAttribute('aria-label', `並べ替えの向き：${label}`);
+}
+$('#sort-key').onchange = (e) => setSort({ key: e.target.value, dir: sortDef(e.target.value).dir });
+$('#sort-dir').onclick = () => setSort({ ...state.sort, dir: state.sort.dir === 'asc' ? 'desc' : 'asc' });
 $('#fav-only').onclick = (e) => {
   state.favOnly = !state.favOnly;
   e.currentTarget.setAttribute('aria-pressed', state.favOnly);
@@ -1709,7 +1717,9 @@ async function renderBackupStatus() {
 // ---------------------------------------------------------------- init
 (async function init() {
   state.viewMode = MODES.some((m) => m.id === store.get('viewMode')) ? store.get('viewMode') : DEFAULT_MODE;
-  state.tableSort = store.get('tableSort', state.tableSort) || state.tableSort;
+  const savedSort = store.get('sort');
+  if (savedSort && SORTS.some((x) => x.key === savedSort.key)) state.sort = savedSort;
+  $('#sort-key').innerHTML = SORTS.map((x) => `<option value="${x.key}">${x.label}</option>`).join('');
   $('#viewmode').innerHTML = MODES.map((m) => `<button type="button" data-mode="${m.id}" aria-pressed="false">${icon(m.icon)}<span>${m.label}</span></button>`).join('');
   hydrateIcons();
   $('#gate-mascot').innerHTML = mascot('wink');

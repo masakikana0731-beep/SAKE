@@ -11,21 +11,22 @@ export const DEFAULT_MODE = 'cellar';
 // ---------------------------------------------------------------- 瓶の色
 // 実際によくある瓶の色を基本に、種類ごとに色味・濃さを少し変える（派手な色は使わない）。
 // clear: 透明系の瓶（中身と背景が透けて見える）
+// order: 「瓶の色」で並べ替えるときの順番（濃い色 → 透明）
 const GLASS_BY_TYPE = [
-  [/純米大吟醸/, { body: '#1e1916', cap: '#b8974f', clear: false }], // 黒に近い焦げ茶
-  [/大吟醸/, { body: '#1f2b39', cap: '#b8974f', clear: false }], // くすんだ紺
-  [/純米吟醸/, { body: '#5f7f7a', cap: '#c9c9c4', clear: true }], // 薄い青緑の透明瓶
-  [/吟醸/, { body: '#6f8f8d', cap: '#c9c9c4', clear: true }], // 少し明るい青緑
-  [/特別純米/, { body: '#1f3528', cap: '#1b1b1b', clear: false }], // 深い緑
-  [/特別本醸造/, { body: '#2a4231', cap: '#1b1b1b', clear: false }], // やや明るい緑
-  [/にごり|スパークリング/, { body: '#c9d2cf', cap: '#e8e6df', clear: true, milky: true }], // 透明（中身が白い）
-  [/生酒|生詰|生貯蔵|無濾過/, { body: '#a7b6b3', cap: '#d9d6cd', clear: true }], // すりガラス調
-  [/古酒/, { body: '#34200f', cap: '#8a6a3a', clear: false }], // 濃い琥珀
-  [/純米/, { body: '#45290f', cap: '#2a2a2a', clear: false }], // 茶瓶
-  [/本醸造/, { body: '#55331a', cap: '#2a2a2a', clear: false }], // 茶瓶（やや明るめ）
-  [/普通酒/, { body: '#663e1e', cap: '#7a1f1a', clear: false }], // 明るめの茶瓶
+  [/純米大吟醸/, { body: '#1e1916', cap: '#b8974f', clear: false, order: 1 }], // 黒に近い焦げ茶
+  [/大吟醸/, { body: '#1f2b39', cap: '#b8974f', clear: false, order: 2 }], // くすんだ紺
+  [/純米吟醸/, { body: '#5f7f7a', cap: '#c9c9c4', clear: true, order: 9 }], // 薄い青緑の透明瓶
+  [/吟醸/, { body: '#6f8f8d', cap: '#c9c9c4', clear: true, order: 10 }], // 少し明るい青緑
+  [/特別純米/, { body: '#1f3528', cap: '#1b1b1b', clear: false, order: 3 }], // 深い緑
+  [/特別本醸造/, { body: '#2a4231', cap: '#1b1b1b', clear: false, order: 4 }], // やや明るい緑
+  [/にごり|スパークリング/, { body: '#c9d2cf', cap: '#e8e6df', clear: true, milky: true, order: 12 }], // 透明（中身が白い）
+  [/生酒|生詰|生貯蔵|無濾過/, { body: '#a7b6b3', cap: '#d9d6cd', clear: true, order: 11 }], // すりガラス調
+  [/古酒/, { body: '#34200f', cap: '#8a6a3a', clear: false, order: 5 }], // 濃い琥珀
+  [/純米/, { body: '#45290f', cap: '#2a2a2a', clear: false, order: 6 }], // 茶瓶
+  [/本醸造/, { body: '#55331a', cap: '#2a2a2a', clear: false, order: 7 }], // 茶瓶（やや明るめ）
+  [/普通酒/, { body: '#663e1e', cap: '#7a1f1a', clear: false, order: 8 }], // 明るめの茶瓶
 ];
-const DEFAULT_GLASS = { body: '#4c2e15', cap: '#2a2a2a', clear: false };
+const DEFAULT_GLASS = { body: '#4c2e15', cap: '#2a2a2a', clear: false, order: 6.5 };
 
 const hash = (s) => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
 
@@ -83,28 +84,49 @@ export function bottleHtml(r, h, { tag = true } = {}) {
   </span>`;
 }
 
-// ---------------------------------------------------------------- リスト（並べ替えできる表）
-export const TABLE_COLS = [
-  { key: 'name', label: '銘柄', get: (r, h) => h.displayName(r), text: true },
-  { key: 'type', label: '種類', get: (r) => r.type || '', text: true },
-  { key: 'pref', label: '産地', get: (r) => r.pref || '', text: true },
-  { key: 'polish', label: '精米', get: (r) => r.polish, unit: '%' },
-  { key: 'abv', label: '度数', get: (r) => r.abv, unit: '%' },
-  { key: 'rating', label: '評価', get: (r, h) => h.avgRating(r) || null },
-  { key: 'count', label: '回数', get: (r) => r.tastings?.length || 0 },
-  { key: 'last', label: '最終', get: (r, h) => h.lastDate(r), text: true },
+// ---------------------------------------------------------------- 並べ替え（全モード共通）
+// kind: text（五十音）| num（数値）| order（決まった順番：産地は北から南、種類は格付け順）
+// dir: 最初に選んだときの向き
+export const SORTS = [
+  { key: 'last', label: '飲んだ日', kind: 'text', dir: 'desc', words: ['古い順', '新しい順'], get: (r, h) => h.lastDate(r) },
+  { key: 'created', label: '登録日', kind: 'num', dir: 'desc', words: ['古い順', '新しい順'], get: (r) => r.createdAt || 0 },
+  { key: 'name', label: '銘柄', kind: 'text', dir: 'asc', words: ['あ→ん', 'ん→あ'], get: (r) => r.name || '' },
+  { key: 'brewery', label: '酒蔵', kind: 'text', dir: 'asc', words: ['あ→ん', 'ん→あ'], get: (r) => r.brewery || '' },
+  { key: 'type', label: '種類', kind: 'order', dir: 'asc', words: ['大吟醸から', '普通酒から'], get: (r, h) => (r.type ? h.typeOrder(r.type) : null) },
+  { key: 'pref', label: '産地', kind: 'order', dir: 'asc', words: ['北から', '南から'], get: (r, h) => (r.pref ? h.prefOrder(r.pref) : null) },
+  { key: 'polish', label: '精米歩合', kind: 'num', dir: 'asc', words: ['よく磨いた順', '磨きが少ない順'], get: (r) => r.polish },
+  { key: 'abv', label: '度数', kind: 'num', dir: 'desc', words: ['低い順', '高い順'], get: (r) => r.abv },
+  { key: 'rating', label: '評価', kind: 'num', dir: 'desc', words: ['低い順', '高い順'], get: (r, h) => h.avgRating(r) || null },
+  { key: 'count', label: '飲んだ回数', kind: 'num', dir: 'desc', words: ['少ない順', '多い順'], get: (r) => r.tastings?.length || 0 },
+  { key: 'glass', label: '瓶の色', kind: 'num', dir: 'asc', words: ['濃い色から', '淡い色から'], get: (r) => glassFor(r).order },
 ];
+export const DEFAULT_SORT = { key: 'last', dir: 'desc' };
+export const sortDef = (key) => SORTS.find((x) => x.key === key) || SORTS[0];
 
-export function sortForTable(list, sort, h) {
-  const col = TABLE_COLS.find((c) => c.key === sort.key) || TABLE_COLS[0];
+export function sortRecords(list, sort, h) {
+  const def = sortDef(sort.key);
   const dir = sort.dir === 'asc' ? 1 : -1;
+  const val = new Map(list.map((r) => [r, def.get(r, h)]));
   return [...list].sort((a, b) => {
-    const va = col.get(a, h), vb = col.get(b, h);
+    const va = val.get(a), vb = val.get(b);
     const ea = va === null || va === undefined || va === '', eb = vb === null || vb === undefined || vb === '';
-    if (ea || eb) return ea === eb ? 0 : ea ? 1 : -1; // 空欄はいつも最後
-    return (col.text ? String(va).localeCompare(String(vb), 'ja') : va - vb) * dir;
+    if (ea || eb) return ea === eb ? (b.createdAt || 0) - (a.createdAt || 0) : ea ? 1 : -1; // 空欄はいつも最後
+    const c = def.kind === 'text' ? String(va).localeCompare(String(vb), 'ja') : va - vb;
+    return c * dir || (b.createdAt || 0) - (a.createdAt || 0);
   });
 }
+
+// リストの列（見出しをタップすると、その項目で並べ替える）
+export const TABLE_COLS = [
+  { key: 'name', label: '銘柄', text: true },
+  { key: 'type', label: '種類', text: true },
+  { key: 'pref', label: '産地', text: true },
+  { key: 'polish', label: '精米' },
+  { key: 'abv', label: '度数' },
+  { key: 'rating', label: '評価' },
+  { key: 'count', label: '回数' },
+  { key: 'last', label: '最終' },
+];
 
 export function tableHtml(list, h, sort) {
   const head = TABLE_COLS.map((c) => {
@@ -151,6 +173,7 @@ export const cellarCols = (width) => (width < 520 ? 3 : width < 720 ? 4 : 5);
 export function flowHtml(list, h) {
   return `
     <div class="flow-bg" aria-hidden="true"><img id="flow-bg" alt=""></div>
+    <div class="flow-floor" aria-hidden="true"></div>
     <div class="flow-track" id="flow-track" tabindex="0" aria-label="瓶を左右にスワイプ">
       ${list.map((r, i) => `<button class="flow-item" data-id="${h.esc(r.id)}" data-i="${i}" aria-label="${h.esc(h.displayName(r))}">${bottleHtml(r, h, { tag: false })}</button>`).join('')}
     </div>
@@ -176,34 +199,53 @@ export function attachFlow(root, startIndex, onCenter) {
     track.scrollTo({ left: centerOf(el) - track.clientWidth / 2, behavior: smooth ? 'smooth' : 'auto' });
   };
 
+  // 瓶を半径 R の円筒の手前側に並べる。中央から d 本ぶん離れた瓶は角度 d×STEP だけ奥へ回り込む
+  const STEP = 30; // 度
+  let lastLeft = track.scrollLeft, lastTime = performance.now(), lean = 0, settle = 0;
+
   function update() {
     raf = 0;
     // 一覧が隠れている間（詳細を見ているときなど）や描き直し後の古い要素では計算しない
     if (!track.isConnected || !track.clientWidth) return;
+    const now = performance.now();
+    const v = (track.scrollLeft - lastLeft) / Math.max(16, now - lastTime); // px/ms
+    lastLeft = track.scrollLeft;
+    lastTime = now;
+    // スワイプの勢いで瓶が少し傾き、止まるとゆっくり戻る
+    lean = lean * 0.8 + Math.max(-9, Math.min(9, -v * 9)) * 0.2;
+    if (Math.abs(lean) < 0.05) lean = 0;
+
     const mid = track.scrollLeft + track.clientWidth / 2;
     const w = items[0].offsetWidth || 1;
+    const R = w * 2.3;
     let best = 0, bestD = Infinity;
     items.forEach((el, i) => {
       const d = (centerOf(el) - mid) / w;
       const ad = Math.abs(d);
       if (ad < bestD) { bestD = ad; best = i; }
-      if (ad > 5) {
+      if (ad > 4.2) {
         el.style.visibility = 'hidden';
+        el.classList.remove('center');
         return;
       }
-      const c = Math.max(-3, Math.min(3, d));
+      const deg = Math.max(-80, Math.min(80, d * STEP));
+      const rad = (deg * Math.PI) / 180;
+      const x = R * Math.sin(rad) - d * w; // 並びの位置から円筒上の位置へのずれ
+      const z = R * (Math.cos(rad) - 1);
       el.style.visibility = '';
-      // 瓶は回しすぎると薄く見えるので、奥行きと縮小で並びを見せる
-      el.style.transform = `perspective(800px) translateX(${-c * 18}%) translateZ(${-Math.min(ad, 3) * 60}px) rotateY(${-c * 16}deg) scale(${1 - Math.min(ad, 2.5) * 0.1})`;
+      el.style.transform = `perspective(1000px) translate3d(${x.toFixed(1)}px, 0, ${z.toFixed(1)}px) rotateY(${deg.toFixed(1)}deg) rotateZ(${lean.toFixed(2)}deg)`;
       el.style.zIndex = String(100 - Math.round(ad * 10));
-      el.style.opacity = String(1 - Math.max(0, ad - 1.5) * 0.3);
-      el.style.filter = ad > 0.5 ? `brightness(${1 - Math.min(ad, 3) * 0.12})` : '';
+      el.style.opacity = String(Math.max(0, 1 - Math.max(0, ad - 2.4) * 0.5));
+      el.style.filter = ad > 0.5 ? `brightness(${(1 - Math.min(ad, 3.5) * 0.13).toFixed(2)})` : '';
       el.classList.toggle('center', ad < 0.5);
     });
     if (best !== current) {
       current = best;
       onCenter(best);
     }
+    // 傾きが残っている間は、スクロールが止まっても描き続ける
+    clearTimeout(settle);
+    if (lean !== 0) settle = setTimeout(schedule, 16);
   }
   const schedule = () => { if (!raf) raf = requestAnimationFrame(update); };
 

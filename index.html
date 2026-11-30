@@ -41,13 +41,10 @@
         <input id="q" type="search" placeholder="銘柄・酒蔵・メモ・タグで検索">
         <div class="toolbar-row">
           <select id="filter-tag" aria-label="絞り込み"><option value="">すべて</option></select>
-          <select id="sort" aria-label="並べ替え">
-            <option value="new">新しい順</option>
-            <option value="old">古い順</option>
-            <option value="rating">評価順</option>
-            <option value="count">飲んだ回数順</option>
-            <option value="name">名前順</option>
-          </select>
+          <div class="sortbox">
+            <select id="sort-key" aria-label="並べ替えの項目"></select>
+            <button type="button" id="sort-dir" class="chip">並び順</button>
+          </div>
           <button id="fav-only" class="chip icon-only" aria-pressed="false" aria-label="お気に入りのみ" title="お気に入りのみ"><i data-icon="heart"></i></button>
           <button id="compare-mode" class="chip" aria-pressed="false"><i data-icon="compare"></i>比べる</button>
         </div>
