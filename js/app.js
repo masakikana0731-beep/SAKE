@@ -555,7 +555,9 @@ function openDetailFrom(card, id) {
   const r = findRec(id);
   if (!bottle || !r) return go('detail');
   buzz(8);
-  pourTransition(bottle, bottleHtml(r, viewHelpers(), { tag: false }), () => go('detail'), { milky: !!glassFor(r).milky });
+  pourTransition(bottle, bottleHtml(r, viewHelpers(), { tag: false }), () => {
+    if (!$('#view-list').hidden) go('detail'); // 演出中に戻る操作をしたら開かない
+  }, { milky: !!glassFor(r).milky });
 }
 $('#grid').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('tr[data-id]')) e.target.click();
