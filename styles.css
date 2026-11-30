@@ -862,3 +862,67 @@ tr.selected .pick-dot { background: var(--accent); border-color: var(--accent); 
 .wish-body .btn { min-height: 36px; font-size: 13px; padding: 0 12px; }
 #view-settings .panel:first-of-type { border-top: 0; }
 .slider.sv output { min-width: 3.4em; text-align: right; font-family: var(--mono); color: var(--accent); }
+
+/* ================================================================ 詳細：写真・肴・似ているお酒 */
+.photo-wrap { position: relative; margin-bottom: 8px; }
+.photo-strip {
+  display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; border-radius: 18px;
+  -webkit-overflow-scrolling: touch;
+}
+.photo-strip::-webkit-scrollbar { display: none; }
+.photo-strip .detail-photo { flex: 0 0 100%; scroll-snap-align: center; margin: 0; position: relative; border-radius: 0; }
+.photo-strip figcaption {
+  position: absolute; left: 12px; bottom: 12px; padding: 3px 10px; border-radius: 999px;
+  background: rgba(0, 0, 0, .55); color: #fff; font-size: 11.5px; letter-spacing: .08em;
+}
+.photo-dots { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; gap: 6px; pointer-events: none; }
+.photo-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .45); transition: width .2s; }
+.photo-dots i.on { width: 18px; border-radius: 4px; background: #fff; }
+.photo-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 14px; }
+.photo-actions .link { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
+.photo-actions .link .ico { width: 15px; height: 15px; }
+.photo-kinds { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -6px 0 14px; }
+.pairings { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 10px; }
+.pairings li { display: grid; gap: 4px; padding: 12px 14px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--r); }
+.pairings b { font-family: var(--maru); font-size: 15.5px; }
+.pairings p { font-size: 13px; color: var(--muted); }
+.pairings .chips { margin-top: 2px; }
+.similar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.similar-item { position: relative; display: grid; gap: 3px; text-align: left; padding: 0; background: none; border: 0; color: var(--text); cursor: pointer; font: inherit; }
+.similar-item img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 10px; }
+.similar-item b { font-family: var(--mincho); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.similar-item small { font-size: 11px; color: var(--muted); }
+.sim-pct { position: absolute; top: 6px; right: 6px; padding: 1px 7px; border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font-family: var(--mono); font-size: 11px; }
+
+/* ================================================================ 甘辛マップ */
+.amakara { display: block; width: 100%; max-width: 520px; margin: 0 auto; overflow: visible; }
+.amakara.small { max-width: 420px; }
+.ak-bg { fill: var(--paper); stroke: var(--line); }
+.ak-q { fill: var(--accent); opacity: .05; }
+.ak-grid { stroke: var(--line); stroke-width: .6; }
+.ak-axis { stroke: var(--line-strong); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.ak-tick { fill: var(--muted); font-size: 9px; font-family: var(--mono); }
+.ak-quad { fill: var(--muted); font-size: 10.5px; font-family: var(--maru); font-weight: 700; letter-spacing: .06em; opacity: .8; }
+.ak-label { fill: var(--muted); font-size: 10px; font-family: var(--maru); letter-spacing: .08em; }
+.ak-dot { cursor: pointer; }
+.ak-dot circle { stroke: var(--bg); stroke-width: 1.5; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .4)); }
+.ak-dot text { fill: var(--text); font-size: 10px; font-family: var(--mincho); font-weight: 700; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; }
+.ak-dot.faint { opacity: .35; }
+.ak-dot.on circle { stroke: var(--accent); stroke-width: 2.5; }
+.ak-dot:focus { outline: none; }
+.ak-dot:focus circle { stroke: var(--text); stroke-width: 2.5; }
+
+/* ================================================================ 季節の酒 */
+.season-card { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+.season-kanji {
+  display: grid; place-items: center; width: 64px; height: 64px; flex: none; border-radius: 18px;
+  background: color-mix(in srgb, var(--season) 30%, var(--paper)); border: 1.5px solid var(--season);
+  font-family: var(--mincho); font-weight: 900; font-size: 34px; color: var(--text);
+}
+.season-card b { font-family: var(--maru); font-size: 17px; }
+.season-strip { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin-bottom: 14px; }
+.season-strip span {
+  height: 26px; display: grid; place-items: center; border-radius: 6px; font-family: var(--mono); font-size: 10px;
+  background: color-mix(in srgb, var(--c) 24%, var(--paper)); color: var(--muted);
+}
+.season-strip span.now { background: var(--c); color: #1b1917; font-weight: 700; box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--c); }

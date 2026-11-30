@@ -35,7 +35,7 @@ const BOTTLES = [
     ['2026-01-18', 4, ['熱燗 50℃'], [2, 2, 3, 4, 5, 4], '自宅', 'すき焼き', '辛口で熱燗が合う。']]],
   ['田酒', '西田酒造店', '青森県', '特別純米', '華吹雪', 55, 16, 1700, '#ffffff', '#111111', true, ['外飲み'], [
     ['2025-11-01', 5, ['涼冷え 15℃', 'ぬる燗 40℃'], [3, 4, 2, 5, 3, 4], '日本酒バー', '塩辛', '米の旨味がしっかり。ぬる燗も最高。']]],
-  ['風の森', '油長酒造', '奈良県', '純米', '秋津穂', 80, 17, 1500, '#f5f7ef', '#2f5d3a', false, ['季節限定'], [
+  ['風の森', '油長酒造', '奈良県', '純米', '秋津穂', 80, 17, 1500, '#f5f7ef', '#2f5d3a', false, ['季節限定', '夏酒'], [
     ['2026-06-07', 4, ['雪冷え 5℃'], [4, 4, 4, 4, 3, 3], '自宅', '生春巻き', '微発泡でジューシー。']]],
   ['写楽', '宮泉銘醸', '福島県', '純米吟醸', '山田錦', 50, 16, 1900, '#fdfaf3', '#5a2b1a', false, ['家飲み'], [
     ['2026-08-15', 4, ['花冷え 10℃'], [4, 4, 3, 4, 3, 3], '自宅', 'カツオのたたき', '甘みと酸がきれい。']]],
@@ -48,6 +48,30 @@ const BOTTLES = [
 
 const AXES = ['aroma', 'sweet', 'acid', 'umami', 'dry', 'body'];
 
+// 甘辛マップ用の日本酒度・酸度（動作確認用の仮の値で、実際の商品の値ではない）
+const AMAKARA = {
+  獺祭: [3, 1.3], 十四代: [-1, 1.3], 黒龍: [4, 1.1], 新政: [-2, 1.8], 而今: [1, 1.5], 飛露喜: [2, 1.3], 鍋島: [1, 1.4],
+  八海山: [5, 1.1], 久保田: [5, 1.2], 菊正宗: [5, 1.6], 田酒: [0, 1.5], 風の森: [-2, 2.0], 写楽: [1, 1.3], 仙禽: [-4, 2.2],
+};
+
+// 気になる酒（飲んだ記録とは別の入れ物）
+const WISHES = [
+  { name: '醸し人九平次', brewery: '萬乗醸造', pref: '愛知県', type: '純米大吟醸', shop: '名古屋の酒屋', note: '店員さんのおすすめ。白ワインみたいと聞いた', bg: '#f3f0ea', ink: '#1f2f4a' },
+  { name: '伯楽星', brewery: '新澤醸造店', pref: '宮城県', type: '純米吟醸', shop: '仙台駅の売店', note: '究極の食中酒らしい', bg: '#ffffff', ink: '#1b1b1b' },
+];
+
+async function buildWishes() {
+  const out = [];
+  let n = 0;
+  for (const w of WISHES) {
+    const { image, thumb } = await drawLabel(w);
+    const createdAt = Date.parse('2026-10-01') + n++ * 86400000;
+    const { bg, ink, ...rest } = w;
+    out.push({ id: uid(), createdAt, updatedAt: createdAt, image, thumb, tags: [], ...rest });
+  }
+  return out;
+}
+
 async function buildRecords() {
   const out = [];
   let n = 0;
@@ -58,6 +82,7 @@ async function buildRecords() {
     out.push({
       id: uid(), createdAt, updatedAt: createdAt, image, thumb,
       name, brewery, pref, type, rice, polish, abv, price, fav, tags, quick: !name,
+      smv: AMAKARA[name]?.[0] ?? null, acidity: AMAKARA[name]?.[1] ?? null,
       tastings: tastings.map(([date, rating, temps, taste, place, pairing, notes], i) => ({
         id: uid(), createdAt: createdAt + i, date, rating, temps, place, pairing, notes,
         taste: taste ? Object.fromEntries(AXES.map((k, j) => [k, taste[j]])) : null,
@@ -68,6 +93,7 @@ async function buildRecords() {
 }
 
 async function clearAll() {
+  for (const w of await db.wish.all()) await db.wish.del(w.id);
   for (const r of await db.all()) await db.del(r.id);
 }
 
@@ -77,6 +103,7 @@ export async function seedDemo({ force = false } = {}) {
   if (force) await clearAll();
   else if ((await db.all()).length) return false;
   for (const r of await buildRecords()) await db.put(r);
+  if (!(await db.wish.all()).length) for (const w of await buildWishes()) await db.wish.put(w);
   try {
     localStorage.setItem(KEY, '1');
     // テスト版では年齢確認と案内をとばす（必要なら酒歴の「使い方をもう一度見る」で見られる）

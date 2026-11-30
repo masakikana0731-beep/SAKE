@@ -1,6 +1,7 @@
 // 日本酒版の定義。お酒の種類ごとの違いはこのファイルに集める。
 // 焼酎版などを作るときは、同じ形のファイルを profiles/ に作り、js/profile.js の読み込み先を変える。
 import BRANDS from './sake-brands.js';
+import { isSeasonalTasting } from '../season.js';
 
 // 特定名称（8種類）。バッジ「特定名称コンプリート」の判定にも使う
 const GRADES = ['純米大吟醸', '大吟醸', '純米吟醸', '吟醸', '特別純米', '純米', '特別本醸造', '本醸造'];
@@ -46,7 +47,7 @@ export default {
     umami: '旨口じっくり派', dry: '辛口キレ派', body: '濃醇コク派', balance: 'バランス派',
   },
 
-  tagPresets: ['家飲み', '外飲み', 'お土産', 'いただき物', '季節限定', '食中酒', '燗向き', '記念日'],
+  tagPresets: ['家飲み', '外飲み', 'お土産', 'いただき物', '季節限定', '食中酒', '燗向き', '記念日', '新酒', 'しぼりたて', '春酒', '夏酒', 'ひやおろし', '秋あがり'],
 
   brands: BRANDS,
 
@@ -66,6 +67,11 @@ export default {
     { icon: '蔵', name: '蔵推し', desc: '同じ蔵を3本', test: (c) => Math.max(0, ...Object.values(c.bottles.reduce((m, b) => (b.brewery ? { ...m, [b.brewery]: (m[b.brewery] || 0) + 1 } : m), {}))) >= 3 },
     { icon: '肴', name: 'ペアリング上手', desc: '料理を5回記録', test: (c) => tastingsOf(c).filter((t) => t.pairing).length >= 5 },
     { icon: '再', name: '飲み直し名人', desc: '同じお酒を3回記録', test: (c) => c.bottles.some((b) => (b.tastings || []).length >= 3) },
+    { icon: '冬', name: '新酒の冬', desc: '冬に新酒・しぼりたてを記録', test: (c) => c.tastings.some((t) => isSeasonalTasting(t, t.bottle) === 'winter') },
+    { icon: '春', name: '花見酒の春', desc: '春に春酒・うすにごりを記録', test: (c) => c.tastings.some((t) => isSeasonalTasting(t, t.bottle) === 'spring') },
+    { icon: '夏', name: '夏酒の夏', desc: '夏に夏酒・生酒を記録', test: (c) => c.tastings.some((t) => isSeasonalTasting(t, t.bottle) === 'summer') },
+    { icon: '秋', name: 'ひやおろしの秋', desc: '秋にひやおろしを記録', test: (c) => c.tastings.some((t) => isSeasonalTasting(t, t.bottle) === 'autumn') },
+    { icon: '四季', name: '四季めぐり', desc: '4つの季節の酒をすべて記録', test: (c) => new Set(c.tastings.map((t) => isSeasonalTasting(t, t.bottle)).filter(Boolean)).size === 4 },
     { icon: '冷燗', name: '冷やから燗まで', desc: '同じお酒を冷やと燗で', test: (c) => c.bottles.some((b) => {
       const temps = (b.tastings || []).flatMap((t) => t.temps || []);
       return temps.some((x) => x.includes('燗')) && temps.some((x) => /冷え|ロック/.test(x));

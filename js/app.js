@@ -7,9 +7,13 @@ import { PREFS, OTHER_ORIGINS, PREF_TILES, shortPref } from './data.js';
 import { detectLabel } from './detect.js';
 import { makeCard } from './card.js';
 import { drawLabel } from './labelart.js';
+import { suggestPairings, similarBottles } from './pairing.js';
+import { SEASONS, currentSeason, seasonOf, isSeasonalTasting } from './season.js';
+import { amakaraSvg, amakaraWords } from './amakara.js';
+import { makePoster, makeCsv } from './poster.js';
 import { icon, hydrateIcons } from './icons.js';
 import { mascot, talk, characterName } from './mascot.js';
-import { MODES, DEFAULT_MODE, SORTS, DEFAULT_SORT, sortDef, sortRecords, tableHtml, cellarHtml, cellarCols, flowHtml, attachFlow, glassName, glassOrderOf } from './views.js';
+import { MODES, DEFAULT_MODE, SORTS, DEFAULT_SORT, sortDef, sortRecords, tableHtml, cellarHtml, cellarCols, flowHtml, attachFlow, glassName, glassOrderOf, glassFor } from './views.js';
 import * as filters from './filters.js';
 import {
   uid, isoDate, migrate, sortedTastings, latest, avgRating, avgTaste, lastDate, displayName, allTastings,
@@ -66,6 +70,9 @@ const state = {
   wishUrls: new Map(),
   captureFor: 'record', // 撮影した写真の行き先：record（飲んだ記録）| wish（気になる酒）
   promoteWish: null, // 気になる酒から記録に移すときの id
+  addPhotoTo: null, // 詳細から写真を足すとき { id, kind }
+  detailUrls: [],
+  detailPhotoIndex: 0,
   compareMode: false,
   compareSel: new Set(),
   formUrl: null,
@@ -254,6 +261,7 @@ $$('.tab').forEach((b) => (b.onclick = () => {
     // 撮影タブから始めるときは、いつも「飲んだ記録」
     state.captureFor = 'record';
     state.promoteWish = null;
+    state.addPhotoTo = null;
   }
   go(b.dataset.view);
 }));
@@ -1445,21 +1453,50 @@ function radar(series, size = 260, cls = '') {
 }
 
 // ---------------------------------------------------------------- detail
+const PHOTO_KIND = { front: '表ラベル', back: '裏ラベル', bottle: '瓶全体', other: 'そのほか' };
+const detailPhotos = (r) => [{ id: 'main', kind: 'front', image: r.image }, ...(r.photos || [])];
+const amakaraPoints = () => state.records.filter((x) => x.smv != null && x.acidity != null)
+  .map((x) => ({ id: x.id, name: displayName(x), smv: x.smv, acidity: x.acidity, color: glassFor(x).body }));
+
 function renderDetail() {
   const r = findRec(state.detailId);
   if (state.detailUrl) URL.revokeObjectURL(state.detailUrl);
   state.detailUrl = URL.createObjectURL(r.image);
+  for (const u of state.detailUrls) URL.revokeObjectURL(u);
+  const photos = detailPhotos(r);
+  state.detailUrls = photos.map((ph, i) => (i === 0 ? state.detailUrl : URL.createObjectURL(ph.image)));
+  const pairings = suggestPairings(r, { avgTaste: avgTaste(r.tastings || [], AXES), isWarm: profile.isWarm, isCold: profile.isCold });
+  const similar = state.records.length > 1 ? similarBottles(r, state.records, (x) => avgTaste(x.tastings || [], AXES)) : [];
+  const hasAk = r.smv != null && r.acidity != null;
   const tastings = sortedTastings(r);
   const last = tastings[0];
   const avg = avgRating(r);
   const spec = [
     ['種類', r.type], ['産地', r.pref], ['原料米', r.rice],
     ['精米歩合', r.polish != null ? r.polish + '%' : ''], ['度数', r.abv != null ? r.abv + '%' : ''],
+    ['日本酒度', r.smv != null ? fmtSmv(r.smv) : ''], ['酸度', r.acidity != null ? r.acidity.toFixed(1) : ''],
     ['価格', r.price != null ? r.price.toLocaleString() + '円' : ''],
   ].filter(([, v]) => v);
 
   $('#detail').innerHTML = `
-    <figure class="detail-photo"><img class="detail-img" src="${state.detailUrl}" alt="${esc(displayName(r))}のラベル"></figure>
+    <div class="photo-wrap">
+      <div class="photo-strip" id="photo-strip">
+        ${photos.map((ph, i) => `<figure class="detail-photo" data-i="${i}"><img class="detail-img" src="${state.detailUrls[i]}" alt="${esc(displayName(r))}の${PHOTO_KIND[ph.kind] || '写真'}"><figcaption>${PHOTO_KIND[ph.kind] || '写真'}</figcaption></figure>`).join('')}
+      </div>
+      ${photos.length > 1 ? `<div class="photo-dots" id="photo-dots">${photos.map((_, i) => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('')}</div>` : ''}
+    </div>
+    <div class="photo-actions">
+      <button type="button" class="link" data-act="add-photo">${icon('camera')}写真を追加</button>
+      <button type="button" class="link" data-act="ocr-photo">${icon('search')}この写真から読み取る</button>
+      <button type="button" class="link danger" data-act="del-photo" id="del-photo" hidden>この写真を削除</button>
+    </div>
+    <div class="photo-kinds" id="photo-kinds" hidden>
+      <span class="muted small">どの写真を足しますか？</span>
+      <button type="button" class="chip" data-act="add-photo-kind" data-kind="back">裏ラベル</button>
+      <button type="button" class="chip" data-act="add-photo-kind" data-kind="bottle">瓶全体</button>
+      <button type="button" class="chip" data-act="add-photo-kind" data-kind="other">そのほか</button>
+    </div>
+    <p class="muted small" id="photo-ocr-status"></p>
     <header class="detail-head">
       ${r.type ? `<p class="eyebrow">${esc(r.type)}</p>` : ''}
       <h2>${esc(displayName(r))}</h2>
@@ -1483,9 +1520,30 @@ function renderDetail() {
       <dl class="spec">${spec.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
     </section>` : ''}
 
+    ${hasAk ? `<section class="block">
+      <h3 class="sub-head">甘辛マップ <small>${esc(amakaraWords(r.smv, r.acidity))}</small></h3>
+      ${amakaraSvg(amakaraPoints(), { highlight: r.id, small: true, esc })}
+    </section>` : ''}
+
     ${last?.taste ? `<section class="block">
       <h3 class="sub-head">味わい <small>${esc(last.date)}</small></h3>
       ${radar([last.taste])}
+    </section>` : ''}
+
+    <section class="block">
+      <h3 class="sub-head">合いそうな肴</h3>
+      <ul class="pairings">
+        ${pairings.map((x) => `<li><b>${esc(x.name)}</b><p>${esc(x.why)}</p>${x.notes.length ? `<div class="chips">${x.notes.map((n) => `<span class="chip static">${esc(n)}</span>`).join('')}</div>` : ''}</li>`).join('')}
+      </ul>
+      <p class="muted small">味わい・飲んだ温度・種類から選んだ目安です。${r.tastings?.some((t) => t.taste) ? '' : '味わいを記録すると、より合ったものを選べます。'}</p>
+    </section>
+
+    ${similar.length ? `<section class="block">
+      <h3 class="sub-head">似ているお酒 <small>あなたの記録から</small></h3>
+      <div class="similar">
+        ${similar.map(({ r: x, pct }) => `<button type="button" class="similar-item" data-act="open" data-id="${esc(x.id)}">
+          <img src="${thumbUrl(x)}" alt=""><b>${esc(displayName(x))}</b><small>${esc(x.type || '')}</small><span class="sim-pct">${pct}%</span></button>`).join('')}
+      </div>
     </section>` : ''}
 
     <section class="block">
@@ -1534,6 +1592,23 @@ $('#detail').onclick = async (e) => {
   else if (act === 'card') showCard(r);
   else if (act === 'card-share') shareCard(r);
   else if (act === 'card-save') saveCard(r);
+  else if (act === 'open') {
+    state.detailId = el.dataset.id;
+    go('detail');
+  } else if (act === 'add-photo') $('#photo-kinds').hidden = !$('#photo-kinds').hidden;
+  else if (act === 'add-photo-kind') {
+    state.addPhotoTo = { id: r.id, kind: el.dataset.kind };
+    state.captureFor = 'record';
+    state.promoteWish = null;
+    go('capture');
+  } else if (act === 'del-photo') {
+    const i = state.detailPhotoIndex;
+    if (i < 1 || !(await ask('この写真を削除しますか？', '削除する'))) return;
+    await db.put({ ...r, photos: r.photos.filter((_, j) => j !== i - 1), updatedAt: Date.now() });
+    state.detailPhotoIndex = 0;
+    await reload();
+    renderDetail();
+  } else if (act === 'ocr-photo') readPhotoIntoRecord(r);
   else if (act === 'del' && await ask(`「${displayName(r)}」と飲んだ記録をすべて削除しますか？`, '削除する')) {
     await db.del(r.id);
     await reload();
@@ -1542,6 +1617,64 @@ $('#detail').onclick = async (e) => {
     go('list', false);
   }
 };
+
+// 写真をめくったら、点と「削除」ボタンを合わせる
+document.addEventListener('scroll', (e) => {
+  if (e.target?.id !== 'photo-strip') return;
+  const strip = e.target;
+  const i = Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth));
+  if (i === state.detailPhotoIndex) return;
+  state.detailPhotoIndex = i;
+  $$('#photo-dots i').forEach((d, j) => d.classList.toggle('on', j === i));
+  $('#del-photo').hidden = i < 1;
+}, true);
+
+/** 詳細から写真を足す：撮影 → 四隅 → 色補正のあと、ここで記録に加える */
+async function addPhotoToRecord(d) {
+  const { id, kind } = state.addPhotoTo;
+  state.addPhotoTo = null;
+  const r = findRec(id);
+  if (!r) return go('list');
+  const photos = [...(r.photos || []), { id: uid(), kind, image: d.blob, thumb: d.thumb, createdAt: Date.now() }];
+  await db.put({ ...r, photos, updatedAt: Date.now() });
+  state.draft = null;
+  await reload();
+  state.detailId = id;
+  history.replaceState({ view: 'list' }, '', '#list');
+  go('detail');
+  // 足した写真を表示する
+  requestAnimationFrame(() => {
+    const strip = $('#photo-strip');
+    if (strip) strip.scrollLeft = strip.clientWidth * photos.length;
+  });
+  toast(`${PHOTO_KIND[kind]}の写真を追加しました`);
+}
+
+/** 今見ている写真の文字を読み、空いている項目だけを記録に入れる */
+async function readPhotoIntoRecord(r) {
+  const ph = detailPhotos(r)[state.detailPhotoIndex] || detailPhotos(r)[0];
+  const status = $('#photo-ocr-status');
+  try {
+    const best = await readLabelText(ph.image, (msg) => (status.textContent = msg));
+    const found = { ...(lookup.findBrandInText(best.text) || {}), ...lookup.parseLabelText(best.text) };
+    const labels = { brewery: '酒蔵', type: '種類', pref: '産地', rice: '原料米', polish: '精米歩合', abv: '度数', smv: '日本酒度', acidity: '酸度' };
+    const patch = {};
+    for (const [k, label] of Object.entries(labels)) {
+      if (found[k] !== undefined && found[k] !== '' && (r[k] === undefined || r[k] === null || r[k] === '')) patch[k] = found[k];
+    }
+    if (!Object.keys(patch).length) {
+      status.textContent = '新しく入れられる項目は見つかりませんでした（空いている項目だけを埋めます）。';
+      return;
+    }
+    await db.put({ ...r, ...patch, updatedAt: Date.now() });
+    await reload();
+    renderDetail();
+    $('#photo-ocr-status').textContent = `写真から入力：${Object.keys(patch).map((k) => labels[k]).join('・')}`;
+  } catch (err) {
+    console.warn(err);
+    status.textContent = err.message || '読み取りに失敗しました';
+  }
+}
 
 async function shareRecord(r) {
   const t = latest(r);
@@ -1699,6 +1832,67 @@ function yearReview(year) {
     </ul>`;
 }
 
+function seasonPanel(ts) {
+  const s = currentSeason();
+  const m = new Date().getMonth() + 1;
+  const inSeason = ts.filter((t) => seasonOf(t.date) === s && (t.date || '').slice(0, 4) >= String(new Date().getFullYear() - (m <= 2 ? 1 : 0)));
+  const seasonal = inSeason.filter((t) => isSeasonalTasting(t, t.bottle));
+  return `<div class="panel season" style="--season:${s.color}">
+    <h3>季節の酒 <small>${s.name}</small></h3>
+    <div class="season-card">
+      <span class="season-kanji">${s.name}</span>
+      <div><b>${s.title}</b><p class="muted small">${s.desc}</p></div>
+    </div>
+    <div class="season-strip" aria-label="季節の流れ">
+      ${Array.from({ length: 12 }, (_, i) => {
+        const ss = SEASONS.find((x) => x.months.includes(i + 1));
+        return `<span class="${i + 1 === m ? 'now' : ''}" style="--c:${ss.color}" title="${i + 1}月 ${ss.title}">${i + 1}</span>`;
+      }).join('')}
+    </div>
+    ${talk(seasonal.length
+      ? `この季節らしいお酒を ${seasonal.length} 本も記録してるね。いい季節の過ごし方！`
+      : `いまは「${s.title}」の季節。見かけたら飲んでみてね。タグに「${s.title.split('・')[0]}」を付けると季節の落款がもらえるよ。`, 'wink')}
+  </div>`;
+}
+
+async function showPoster(year) {
+  const ts = allTastings(state.records).filter((t) => (t.date || '').startsWith(String(year)));
+  if (!ts.length) return;
+  busy(true, 'ポスターを作っています…');
+  try {
+    const bottles = [...new Map([...ts].sort((a, b) => b.date.localeCompare(a.date)).map((t) => [t.bottle.id, t.bottle])).values()];
+    const best = [...ts].filter((t) => t.rating).sort((a, b) => b.rating - a.rating || b.date.localeCompare(a.date))[0];
+    const blob = await makePoster(year, bottles, {
+      tastings: ts.length,
+      prefs: new Set(bottles.map((b) => b.pref).filter((p) => PREFS.includes(p))).size,
+      best: best ? displayName(best.bottle) : '',
+      label: tasteProfile(ts)?.label || '',
+    }, displayName);
+    const url = URL.createObjectURL(blob);
+    $('#poster-preview').innerHTML = `<figure class="card-figure"><img src="${url}" alt="${year}年のポスター">
+      <figcaption class="row center">
+        <button class="btn primary" id="poster-share">${icon('send')}シェア</button>
+        <button class="btn" id="poster-save">${icon('download')}画像を保存</button>
+      </figcaption></figure>`;
+    const name = `sake-label-book-${year}.png`;
+    $('#poster-save').onclick = () => saveFile(blob, name);
+    $('#poster-share').onclick = async () => {
+      const file = new File([blob], name, { type: 'image/png' });
+      try {
+        if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: `${year}年の酒ラベル帳` });
+        else await saveFile(blob, name);
+      } catch (err) {
+        if (err.name !== 'AbortError') toast('シェアできませんでした。「画像を保存」を使ってください');
+      }
+    };
+  } catch (err) {
+    console.error(err);
+    toast('ポスターを作れませんでした');
+  } finally {
+    busy(false);
+  }
+}
+
 function renderStats() {
   const rs = state.records;
   const ts = allTastings(rs);
@@ -1729,12 +1923,26 @@ function renderStats() {
       <button id="pick" class="btn primary" ${rs.length ? '' : 'disabled'}>${icon('dice')}おすすめを引く</button>
     </div>
 
+    ${seasonPanel(ts)}
+
     <div class="panel">
       <div class="panel-head">
         <h3>ふりかえり</h3>
         <select id="review-year" aria-label="年">${years.map((y) => `<option value="${y}" ${y === state.reviewYear ? 'selected' : ''}>${y}年</option>`).join('')}</select>
       </div>
       ${yearReview(state.reviewYear)}
+      <div class="row">
+        <button type="button" class="btn" id="make-poster" ${ts.some((t) => (t.date || '').startsWith(String(state.reviewYear))) ? '' : 'disabled'}>${icon('frame')}${state.reviewYear}年のポスター</button>
+        <button type="button" class="btn" id="export-csv" ${rs.length ? '' : 'disabled'}>${icon('download')}CSVで書き出す</button>
+      </div>
+      <div id="poster-preview"></div>
+    </div>
+
+    <div class="panel">
+      <h3>甘辛マップ <small>${amakaraPoints().length} / ${rs.length}</small></h3>
+      ${amakaraPoints().length
+        ? `${amakaraSvg(amakaraPoints(), { esc })}<p class="muted small">点をタップすると、そのお酒を開きます。区切りの線（日本酒度+2・酸度1.4）は目安です。</p>`
+        : talk('裏ラベルの「日本酒度」と「酸度」を入れると、ここに地図みたいに並べるよ。', 'normal')}
     </div>
 
     <div class="panel">
@@ -1767,6 +1975,12 @@ function renderStats() {
     state.detailId = list[Math.floor(Math.random() * list.length)].id;
     go('detail');
   });
+  $$('#stats .amakara [data-id]').forEach((g) => (g.onclick = () => {
+    state.detailId = g.dataset.id;
+    go('detail');
+  }));
+  $('#make-poster')?.addEventListener('click', () => showPoster(state.reviewYear));
+  $('#export-csv')?.addEventListener('click', () => saveFile(makeCsv(state.records, { displayName, isoDate }), `sake-label-book-${today()}.csv`));
   $('#review-year').onchange = (e) => {
     state.reviewYear = +e.target.value;
     renderStats();
@@ -2030,6 +2244,7 @@ async function renderBackupStatus() {
         busy(true, 'テストデータを準備中…');
         try {
           await demo.seedDemo({ force: true });
+          await reloadWishes();
           await reload();
           toast('テストデータを入れ直しました');
           go('list');
