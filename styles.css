@@ -1095,3 +1095,6 @@ body.scrolled .appbar { box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
 .level-track { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--paper2); overflow: hidden; }
 .level-track i { display: block; height: 100%; background: linear-gradient(90deg, var(--sakura), var(--accent)); border-radius: 3px; }
 .level-bar small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+
+.shapes .outfit small { font-size: 10px; }
+.outfit-pic svg { overflow: visible; }

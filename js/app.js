@@ -12,7 +12,7 @@ import { SEASONS, currentSeason, seasonOf, isSeasonalTasting } from './season.js
 import { amakaraSvg, amakaraWords } from './amakara.js';
 import { makePoster, makeCsv } from './poster.js';
 import { icon, hydrateIcons } from './icons.js';
-import { mascot, talk, characterName, tokkuriSvg, OUTFITS, levelOf, setOutfit } from './mascot.js';
+import { mascot, talk, characterName, tokkuriSvg, OUTFITS, SHAPES, levelOf, setOutfit, setShape } from './mascot.js';
 import { MODES, DEFAULT_MODE, SORTS, DEFAULT_SORT, sortDef, sortRecords, tableHtml, cellarHtml, cellarCols, flowHtml, attachFlow, glassName, glassOrderOf, glassFor, bottleHtml } from './views.js';
 import { buzz, pourTransition, stampFx, petals, countUp } from './fx.js';
 import { swipeBack, longPress, dragToClose } from './gestures.js';
@@ -143,8 +143,16 @@ function applyOutfit() {
   const want = s.outfit || 'auto';
   const ok = (id) => OUTFITS.find((o) => o.id === id && n >= o.need);
   setOutfit(want !== 'auto' && ok(want) ? want : lv.latest.id);
+  const shape = SHAPES.find((x) => x.id === s.shape && n >= x.need) ? s.shape : 'standard';
+  setShape(shape);
   const host = $('#outfits');
   if (!host) return;
+  $('#shapes').innerHTML = SHAPES.map((x) => {
+    const open = n >= x.need;
+    return `<button type="button" class="outfit" data-shape-set="${x.id}" aria-pressed="${x.id === shape}" ${open ? '' : 'disabled'} title="${open ? x.desc : ''}">
+      <span class="outfit-pic">${tokkuriSvg('normal', undefined, undefined, x.id)}</span>
+      <b>${open ? x.name : '？？？'}</b><small>${open ? x.desc : `あと${x.need - n}銘柄`}</small></button>`;
+  }).join('');
   $('#outfit-level').innerHTML = `<b>Lv${lv.level}</b> ${lv.title}${lv.next ? `<small>次の着せ替えまで あと${lv.next.need - n}銘柄</small>` : '<small>すべて着られます</small>'}`;
   host.innerHTML = [`<button type="button" class="outfit" data-outfit-set="auto" aria-pressed="${want === 'auto' || !ok(want)}"><span class="outfit-auto">おまかせ</span><small>いちばん新しい装い</small></button>`]
     .concat(OUTFITS.map((o) => {
@@ -178,7 +186,10 @@ $('#settings').addEventListener('click', (e) => {
   const s = store.get('settings', { fs: 'm', theme: 'auto' });
   if (b.dataset.fs) s.fs = b.dataset.fs;
   else if (b.dataset.themeSet) s.theme = b.dataset.themeSet;
-  else if (b.dataset.outfitSet) {
+  else if (b.dataset.shapeSet) {
+    s.shape = b.dataset.shapeSet;
+    buzz(8);
+  } else if (b.dataset.outfitSet) {
     s.outfit = b.dataset.outfitSet;
     buzz(8);
   } else if (b.dataset.paletteSet) {
@@ -1274,6 +1285,8 @@ async function saveForm(quick) {
   buzz(gained.length ? [20, 60, 30] : 15);
   if (mode === 'new' || (mode === 'tasting' && !tastingId)) stampFx(mode === 'new' ? '記録' : '再会');
   const lvNow = levelOf(state.records.length);
+  const newShape = SHAPES.find((x) => x.need > 0 && x.need === state.records.length && mode === 'new');
+  if (newShape) setTimeout(() => toast(`新しい徳利の形「${newShape.name}」が選べるようになりました（設定 → 徳利の形）`), 2800);
   if (lvNow.level > lvBefore && !gained.length) {
     setTimeout(() => toast(`Lv${lvNow.level}「${lvNow.title}」になったよ！ とっくりちゃんが「${lvNow.latest.name}」を着られるようになりました`), 1400);
   }
@@ -2402,7 +2415,7 @@ document.addEventListener('click', (e) => {
   $('#gate-mascot').innerHTML = mascot('wink');
   applySettings();
   buildForm();
-  // テスト版（別ページ）のときだけ、試し用の15本を入れる
+  // テスト版（別ページ）のときだけ、試し用の50本を入れる
   if (window.SAKE_DEMO) {
     const demo = await import('./demo.js');
     busy(true, 'テストデータを準備中…');
@@ -2410,7 +2423,7 @@ document.addEventListener('click', (e) => {
     busy(false);
     demo.decorateDemo({
       onReset: async () => {
-        if (!(await ask('テストデータを最初の15本に戻します。テスト版で追加・変更した記録は消えます。', '入れ直す'))) return;
+        if (!(await ask('テストデータを最初の50本に戻します。テスト版で追加・変更した記録は消えます。', '入れ直す'))) return;
         busy(true, 'テストデータを準備中…');
         try {
           await demo.seedDemo({ force: true });
