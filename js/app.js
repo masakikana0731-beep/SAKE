@@ -8,7 +8,7 @@ import { detectLabel } from './detect.js';
 import { makeCard } from './card.js';
 import { icon, hydrateIcons } from './icons.js';
 import { mascot, talk, characterName } from './mascot.js';
-import { MODES, gridHtml, tableHtml, sortForTable, cellarHtml, cellarCols, flowHtml, attachFlow } from './views.js';
+import { MODES, DEFAULT_MODE, tableHtml, sortForTable, cellarHtml, cellarCols, flowHtml, attachFlow } from './views.js';
 import {
   uid, isoDate, migrate, sortedTastings, latest, avgRating, avgTaste, lastDate, displayName, allTastings,
 } from './model.js';
@@ -68,7 +68,7 @@ const state = {
   cardUrl: null,
   lastField: null,
   reviewYear: new Date().getFullYear(),
-  viewMode: 'grid',
+  viewMode: DEFAULT_MODE,
   tableSort: { key: 'last', dir: 'desc' },
   flowId: null,
   flowCtl: null,
@@ -344,11 +344,10 @@ function renderCollection(list) {
   state.flowCtl = null;
   if (!list.length) host.innerHTML = '';
   else if (mode === 'list') host.innerHTML = tableHtml(sortForTable(list, state.tableSort, h), h, state.tableSort);
-  else if (mode === 'cellar') host.innerHTML = cellarHtml(list, h, cellarCols(host.clientWidth || window.innerWidth));
   else if (mode === 'flow') {
     host.innerHTML = flowHtml(list, h);
     setupFlow(list);
-  } else host.innerHTML = gridHtml(list, h);
+  } else host.innerHTML = cellarHtml(list, h, cellarCols(host.clientWidth || window.innerWidth));
 }
 
 function setupFlow(list) {
@@ -423,8 +422,8 @@ $('#viewmode').onclick = (e) => {
   if (!b) return;
   state.viewMode = b.dataset.mode;
   store.set('viewMode', state.viewMode);
-  // 瓶の棚とフローでは比べるの選択ができないので解除する
-  if (['cellar', 'flow'].includes(state.viewMode) && state.compareMode) $('#compare-mode').click();
+  // 比べるの選択はリストでだけできるので、ほかの表示にしたら解除する
+  if (state.viewMode !== 'list' && state.compareMode) $('#compare-mode').click();
   renderList();
 };
 $('#q').oninput = renderList;
@@ -437,8 +436,8 @@ $('#fav-only').onclick = (e) => {
 };
 $('#compare-mode').onclick = (e) => {
   state.compareMode = !state.compareMode;
-  // 比べるときは、選びやすいラベル表示に切り替える（リストならそのまま）
-  if (state.compareMode && ['cellar', 'flow'].includes(state.viewMode)) state.viewMode = 'grid';
+  // 比べるときは、選びやすいリスト表示に切り替える
+  if (state.compareMode && state.viewMode !== 'list') state.viewMode = 'list';
   if (!state.compareMode) state.compareSel.clear();
   e.currentTarget.setAttribute('aria-pressed', state.compareMode);
   renderList();
@@ -1709,7 +1708,7 @@ async function renderBackupStatus() {
 
 // ---------------------------------------------------------------- init
 (async function init() {
-  state.viewMode = MODES.some((m) => m.id === store.get('viewMode')) ? store.get('viewMode') : 'grid';
+  state.viewMode = MODES.some((m) => m.id === store.get('viewMode')) ? store.get('viewMode') : DEFAULT_MODE;
   state.tableSort = store.get('tableSort', state.tableSort) || state.tableSort;
   $('#viewmode').innerHTML = MODES.map((m) => `<button type="button" data-mode="${m.id}" aria-pressed="false">${icon(m.icon)}<span>${m.label}</span></button>`).join('');
   hydrateIcons();
