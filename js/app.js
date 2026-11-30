@@ -13,7 +13,9 @@ import { amakaraSvg, amakaraWords } from './amakara.js';
 import { makePoster, makeCsv } from './poster.js';
 import { icon, hydrateIcons } from './icons.js';
 import { mascot, talk, characterName } from './mascot.js';
-import { MODES, DEFAULT_MODE, SORTS, DEFAULT_SORT, sortDef, sortRecords, tableHtml, cellarHtml, cellarCols, flowHtml, attachFlow, glassName, glassOrderOf, glassFor } from './views.js';
+import { MODES, DEFAULT_MODE, SORTS, DEFAULT_SORT, sortDef, sortRecords, tableHtml, cellarHtml, cellarCols, flowHtml, attachFlow, glassName, glassOrderOf, glassFor, bottleHtml } from './views.js';
+import { buzz, pourTransition, stampFx, petals, countUp } from './fx.js';
+import { swipeBack, longPress, dragToClose } from './gestures.js';
 import * as filters from './filters.js';
 import {
   uid, isoDate, migrate, sortedTastings, latest, avgRating, avgTaste, lastDate, displayName, allTastings,
@@ -230,7 +232,10 @@ const RENDER = {
   adjust: () => renderAdjust(),
   detail: () => renderDetail(),
   compare: () => renderCompare(),
-  stats: () => renderStats(),
+  stats: () => {
+    state.statsAnimate = true;
+    renderStats();
+  },
   wish: () => renderWish(),
   settings: () => renderSettings(),
 };
@@ -396,6 +401,7 @@ $('#filter-open').onclick = () => {
 };
 const closeFilter = () => ($('#filter-sheet').hidden = true);
 $('#filter-close').onclick = closeFilter;
+dragToClose($('#filter-sheet .sheet-box'), $('#filter-sheet .sheet-head'), closeFilter);
 $('#filter-apply').onclick = closeFilter;
 $('#filter-sheet').onclick = (e) => {
   if (e.target === e.currentTarget) closeFilter(); // 外側をタップで閉じる
@@ -532,9 +538,18 @@ $('#grid').onclick = (e) => {
     renderList();
     return;
   }
-  state.detailId = id;
-  go('detail');
+  openDetailFrom(card, id);
 };
+
+/** 瓶をタップしたら、瓶から徳利へ注いで詳細へ（表のときはそのまま） */
+function openDetailFrom(card, id) {
+  state.detailId = id;
+  const bottle = card.querySelector('.bottle');
+  const r = findRec(id);
+  if (!bottle || !r) return go('detail');
+  buzz(8);
+  pourTransition(bottle, bottleHtml(r, viewHelpers(), { tag: false }), () => go('detail'), { milky: !!glassFor(r).milky });
+}
 $('#grid').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('tr[data-id]')) e.target.click();
 });
@@ -574,6 +589,58 @@ $('#compare-mode').onclick = (e) => {
   renderList();
 };
 $('#compare-go').onclick = () => go('compare');
+
+// 瓶や行を長押し：お気に入り・比べる・削除をその場で
+function closeQuickMenu() {
+  $('#quick-menu')?.remove();
+}
+longPress($('#grid'), '[data-id]', (el, x, y) => {
+  const r = findRec(el.dataset.id);
+  if (!r || state.compareMode) return;
+  buzz(15);
+  closeQuickMenu();
+  const m = document.createElement('div');
+  m.id = 'quick-menu';
+  m.className = 'quick-menu';
+  m.setAttribute('role', 'menu');
+  m.innerHTML = `<p class="qm-title">${esc(displayName(r))}</p>
+    <button type="button" role="menuitem" data-q="fav">${icon('heart')}${r.fav ? 'お気に入りから外す' : 'お気に入りにする'}</button>
+    <button type="button" role="menuitem" data-q="compare">${icon('compare')}ほかのお酒と比べる</button>
+    <button type="button" role="menuitem" data-q="retaste">${icon('refill')}また飲んだ</button>
+    <button type="button" role="menuitem" class="danger" data-q="del">${icon('trash')}削除</button>`;
+  document.body.appendChild(m);
+  const w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, x - w / 2))}px`;
+  m.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, y - h - 12))}px`;
+  m.onclick = async (e) => {
+    const b = e.target.closest('[data-q]');
+    if (!b) return;
+    closeQuickMenu();
+    const q = b.dataset.q;
+    if (q === 'fav') {
+      if (!r.fav) petals(x, y);
+      await db.put({ ...r, fav: !r.fav });
+      await reload();
+      toast(r.fav ? 'お気に入りから外しました' : 'お気に入りにしました');
+    } else if (q === 'compare') {
+      state.compareSel = new Set([r.id]);
+      if (!state.compareMode) $('#compare-mode').click();
+      else renderList();
+    } else if (q === 'retaste') openForm('tasting', r.id);
+    else if (q === 'del' && await ask(`「${displayName(r)}」と飲んだ記録をすべて削除しますか？`, '削除する')) {
+      await db.del(r.id);
+      await reload();
+      toast('削除しました');
+    }
+  };
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#quick-menu')) closeQuickMenu();
+}, true);
+window.addEventListener('scroll', closeQuickMenu, { passive: true });
+
+// 詳細・比較・フォームは、画面の左端から右へなぞると戻る
+for (const v of ['detail', 'compare', 'wish', 'settings', 'stats']) swipeBack($('#view-' + v), () => history.back());
 
 // ---------------------------------------------------------------- camera
 // 撮影はアプリ内のカメラ映像を最優先で起動する。使えない環境では「カメラで撮る／写真フォルダから選ぶ」の2択を出す
@@ -659,6 +726,7 @@ $('#sample-btn').onclick = () => {
 };
 
 $('#shutter').onclick = () => {
+  buzz(20);
   const frame = cam.capture($('#video'));
   startDraft(im.scaleDown(frame, 2400), 0.12);
 };
@@ -1168,6 +1236,8 @@ async function saveForm(quick) {
   await reload();
   const gained = earnedBadges(state.records).filter((b) => !before.includes(b));
   const done = { new: quick ? 'さっと保存しました。詳細は後から入力できます' : '記録しました', bottle: '更新しました', tasting: tastingId ? '更新しました' : '飲み直しを記録しました' }[mode];
+  buzz(gained.length ? [20, 60, 30] : 15);
+  if (mode === 'new' || (mode === 'tasting' && !tastingId)) stampFx(mode === 'new' ? '記録' : '再会');
   if (gained.length) celebrate(gained);
   else toast(promotedName ? `「${promotedName}」を気になるリストから記録に移しました` : done);
   state.detailId = rec.id;
@@ -1585,6 +1655,11 @@ $('#detail').onclick = async (e) => {
     await reload();
     renderDetail();
   } else if (act === 'fav') {
+    if (!r.fav) {
+      const b = el.getBoundingClientRect();
+      petals(b.left + b.width / 2, b.top + b.height / 2);
+      buzz([10, 40, 10]);
+    }
     await db.put({ ...r, fav: !r.fav });
     await reload();
     renderDetail();
@@ -1911,10 +1986,10 @@ function renderStats() {
 
   $('#stats').innerHTML = `
     <div class="kpis">
-      <div class="kpi"><b>${rs.length}</b><span>銘柄</span></div>
-      <div class="kpi"><b>${ts.length}</b><span>飲んだ回数</span></div>
-      <div class="kpi"><b>${avg}</b><span>平均評価</span></div>
-      <div class="kpi"><b>${visited}<small>/47</small></b><span>都道府県</span></div>
+      <div class="kpi"><b data-count="${rs.length}">${rs.length}</b><span>銘柄</span></div>
+      <div class="kpi"><b data-count="${ts.length}">${ts.length}</b><span>飲んだ回数</span></div>
+      <div class="kpi"><b ${avg === '—' ? '' : `data-count="${avg}"`}>${avg}</b><span>平均評価</span></div>
+      <div class="kpi"><b><span data-count="${visited}">${visited}</span><small>/47</small></b><span>都道府県</span></div>
     </div>
 
     <div class="panel">
@@ -2004,6 +2079,8 @@ function renderStats() {
   $('.japan').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') openPref(e.target);
   });
+  if (state.statsAnimate) countUp($('#stats .kpis'));
+  state.statsAnimate = false;
 
 }
 
@@ -2222,6 +2299,24 @@ async function renderBackupStatus() {
 }
 
 // ---------------------------------------------------------------- init
+/** ほかのアプリの「共有」から届いた写真を、補正の画面に読み込む（Android の Chrome など） */
+async function openShared() {
+  try {
+    const cache = await caches.open('shared');
+    const res = await cache.match('shared-image');
+    if (!res) return;
+    const blob = await res.blob();
+    await cache.delete('shared-image');
+    state.captureFor = 'record';
+    state.promoteWish = null;
+    state.addPhotoTo = null;
+    await onFile({ target: { files: [blob], value: '' } });
+  } catch (err) {
+    console.warn(err);
+    toast('共有された写真を読み込めませんでした');
+  }
+}
+
 (async function init() {
   state.viewMode = MODES.some((m) => m.id === store.get('viewMode')) ? store.get('viewMode') : DEFAULT_MODE;
   const savedSort = store.get('sort');
@@ -2264,8 +2359,13 @@ async function renderBackupStatus() {
       ? 'この画面ではデータを端末に保存できないため、一時的に表示しています。ページを閉じると、追加・変更した内容は元に戻ります。'
       : 'この画面ではデータを端末に保存できません。記録はページを閉じると消えます。Chrome や Safari で開くか、ホーム画面に追加したアプリで使ってください。';
   }
+  const start = location.hash.slice(1);
   history.replaceState({ view: 'list' }, '', '#list');
   go('list', false);
+  // ホーム画面のショートカット（撮る・気になる・酒歴）や、ほかのアプリから共有された写真
+  if (start === 'capture') $('.tab[data-view="capture"]').click();
+  else if (start === 'wish' || start === 'stats') go(start);
+  else if (start === 'shared') openShared();
   // テスト版は確認用なので、年齢確認と案内を出さない（酒歴の「使い方をもう一度見る」で見られる）
   if (!window.SAKE_DEMO && (store.get('age') !== 'ok' || !store.get('onboarded'))) showGate();
 })().catch((err) => {
