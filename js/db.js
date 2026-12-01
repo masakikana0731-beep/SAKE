@@ -3,8 +3,8 @@
 // IndexedDB が使えない環境（埋め込み表示の制限、プライベートモードなど）では、
 // ページを開いている間だけ有効な一時保存（メモリ）に切り替えて動かす。
 const DB_NAME = 'sake-label-book';
-const VERSION = 2;
-const STORES = ['labels', 'wishes'];
+const VERSION = 3;
+const STORES = ['labels', 'wishes', 'chars'];
 const OPEN_TIMEOUT = 4000;
 
 let dbPromise;
@@ -81,6 +81,8 @@ const labels = storeApi('labels');
 export const { all, get, put, del } = labels;
 // 気になる酒（飲んだ記録とは完全に別）
 export const wish = storeApi('wishes');
+// 読み込んだ看板キャラ（漫画スタジオのキャラなど。画像は Blob で持つ）
+export const chars = storeApi('chars');
 
 /** 端末に保存できているか（false なら一時保存で、ページを閉じると消える） */
 export async function isPersistent() {

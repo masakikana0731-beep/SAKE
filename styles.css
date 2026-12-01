@@ -1098,3 +1098,16 @@ body.scrolled .appbar { box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
 
 .shapes .outfit small { font-size: 10px; }
 .outfit-pic svg { overflow: visible; }
+
+/* ---------------------------------------------------------------- 看板キャラ（読み込んだキャラ） */
+.chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.char-card { position: relative; }
+.char-card .outfit { width: 100%; height: 100%; }
+.char-card .outfit-pic img { width: 100%; height: 76px; object-fit: contain; object-position: 50% 0; }
+.char-del { position: absolute; top: 4px; right: 4px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; border: 0; background: color-mix(in srgb, var(--paper) 80%, transparent); color: var(--muted); cursor: pointer; }
+.char-del svg { width: 15px; height: 15px; }
+.tokkuri-only.off { opacity: .45; pointer-events: none; }
+.tokkuri-only.off::after { content: "とっくりちゃんのときだけ使えます"; display: block; font-size: 12px; color: var(--muted); }
+/* 読み込んだキャラの絵は縦長のことが多いので、枠に収める */
+.mascot.custom img { max-height: 132px; width: 100%; object-fit: contain; object-position: 50% 100%; border-radius: 10px; }
+.mascot.custom.big img { max-height: 240px; }

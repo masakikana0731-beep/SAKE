@@ -252,7 +252,19 @@ export function tokkuriSvg(expr = 'normal', season = currentSeason()?.key, outfi
 }
 
 /** 看板キャラの HTML。expr: normal | happy | wink | surprised | sleepy | cheers */
+let custom = null; // { name, urls: { normal, happy, … } }
+/** 読み込んだキャラに切り替える（null で内蔵のとっくりちゃん／character.js の設定） */
+export function setCustomChar(c) {
+  custom = c;
+}
+export const isCustomChar = () => !!custom;
+/** その表情の画像の URL（読み込んだキャラのときだけ。なければ normal） */
+export const customImage = (expr = 'normal') => custom && (custom.urls[expr] || custom.urls.normal);
+
 export function mascot(expr = 'normal', cls = '') {
+  if (custom) {
+    return `<span class="mascot custom ${cls}"><img src="${customImage(expr)}" alt="${custom.name.replace(/[<>&"]/g, '')}"></span>`;
+  }
   const img = character.images?.[expr] || character.images?.normal;
   if (img) {
     return `<span class="mascot ${cls}"><img src="assets/characters/${encodeURI(img)}" alt="${character.name}"></span>`;
@@ -266,3 +278,4 @@ export function talk(text, expr = 'normal', cls = '') {
 }
 
 export const characterName = character.name;
+export const currentCharName = () => custom?.name || character.name;

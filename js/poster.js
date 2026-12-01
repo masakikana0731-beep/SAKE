@@ -1,5 +1,5 @@
 // 1年のふりかえりポスター画像（1080×1920）と、表計算ソフト用の CSV
-import { tokkuriSvg } from './mascot.js';
+import { tokkuriSvg, customImage } from './mascot.js';
 
 const W = 1080, H = 1920;
 const C = { bg: '#121110', paper: '#1b1917', line: '#3a3530', text: '#f1ede6', muted: '#9b958c', accent: '#e2604a', ink: '#fff8f3' };
@@ -13,6 +13,15 @@ async function bitmap(blob) {
   } catch {
     return null;
   }
+}
+
+function urlImage(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
 }
 
 async function svgImage(svg) {
@@ -117,8 +126,12 @@ export async function makePoster(year, bottles, summary, nameOf) {
   if (summary.label) line('この年の好み', summary.label);
 
   // とっくりちゃんと落款
-  const m = await svgImage(tokkuriSvg('cheers'));
-  if (m) ctx.drawImage(m, W - 330, H - 440, 250, 300);
+  const ci = customImage('cheers');
+  const m = ci ? await urlImage(ci) : await svgImage(tokkuriSvg('cheers'));
+  if (m) {
+    const s = Math.min(250 / m.width, 330 / m.height);
+    ctx.drawImage(m, W - 80 - m.width * s, H - 140 - m.height * s, m.width * s, m.height * s);
+  }
   ctx.save();
   ctx.translate(W - 120, 120);
   ctx.rotate(-0.07);

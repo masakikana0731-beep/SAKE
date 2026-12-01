@@ -78,6 +78,7 @@ js/fx.js            注ぐ演出・落款・桜吹雪・振動
 js/gestures.js      スワイプで戻る・長押し・引いて閉じる
 js/themes.js        着せ替え・時間帯・あいさつ・挿絵
 sw.js               オフライン用 Service Worker
+tools/manga_chars.py  漫画スタジオのキャラ帳から看板キャラのファイルを作る（PC で実行・読むだけ）
 ```
 
 ## 注意・今後の候補

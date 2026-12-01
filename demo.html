@@ -240,11 +240,17 @@
           <div id="palettes" class="palettes" role="group" aria-label="着せ替え"></div>
         </div>
         <div class="setting setting-col">
+          <span>看板キャラ</span>
+          <div id="chars" class="chars" role="group" aria-label="看板キャラ"></div>
+          <label class="btn"><i data-icon="upload"></i>キャラを読み込む<input id="chars-import" type="file" class="vh" accept=".json,.txt,application/json,text/plain"></label>
+          <p class="muted small">漫画スタジオのキャラは、PC で <code>tools/manga_chars.py</code> を実行して作った <b>sake-characters.json</b> をスマホに送って読み込みます。キャラの絵はこの端末の中だけに保存されます。</p>
+        </div>
+        <div class="setting setting-col tokkuri-only">
           <span>とっくりちゃんの着せ替え <span id="outfit-level" class="outfit-level"></span></span>
           <div id="outfits" class="outfits" role="group" aria-label="とっくりちゃんの着せ替え"></div>
           <p class="muted small">記録した銘柄が増えると、着られる装いが増えます。</p>
         </div>
-        <div class="setting setting-col">
+        <div class="setting setting-col tokkuri-only">
           <span>徳利の形</span>
           <div id="shapes" class="outfits shapes" role="group" aria-label="徳利の形"></div>
           <p class="muted small">日本にはいろいろな形の徳利があります。記録が増えると、変わった形も選べます。</p>

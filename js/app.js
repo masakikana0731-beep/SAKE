@@ -12,7 +12,7 @@ import { SEASONS, currentSeason, seasonOf, isSeasonalTasting } from './season.js
 import { amakaraSvg, amakaraWords } from './amakara.js';
 import { makePoster, makeCsv } from './poster.js';
 import { icon, hydrateIcons } from './icons.js';
-import { mascot, talk, characterName, tokkuriSvg, OUTFITS, SHAPES, levelOf, setOutfit, setShape } from './mascot.js';
+import { mascot, talk, characterName, currentCharName, tokkuriSvg, OUTFITS, SHAPES, levelOf, setOutfit, setShape, setCustomChar, isCustomChar } from './mascot.js';
 import { MODES, DEFAULT_MODE, SORTS, DEFAULT_SORT, sortDef, sortRecords, tableHtml, cellarHtml, cellarCols, flowHtml, attachFlow, glassName, glassOrderOf, glassFor, bottleHtml } from './views.js';
 import { buzz, pourTransition, stampFx, petals, countUp } from './fx.js';
 import { swipeBack, longPress, dragToClose } from './gestures.js';
@@ -163,6 +163,113 @@ function applyOutfit() {
     })).join('');
 }
 
+// ---------------------------------------------------------------- 看板キャラ（読み込んだキャラ）
+let charList = []; // [{ id, name, images: { expr: Blob } }]
+let charUrls = [];
+const EXPRS = ['normal', 'happy', 'wink', 'surprised', 'sleepy', 'cheers'];
+
+async function loadChars() {
+  try {
+    charList = (await db.chars.all()).sort((a, b) => a.createdAt - b.createdAt);
+  } catch {
+    charList = [];
+  }
+  applyChar();
+}
+
+function applyChar() {
+  charUrls.forEach((u) => URL.revokeObjectURL(u));
+  charUrls = [];
+  const id = store.get('settings', {}).char;
+  const c = charList.find((x) => x.id === id);
+  if (c) {
+    const urls = {};
+    for (const [k, b] of Object.entries(c.images)) {
+      urls[k] = URL.createObjectURL(b);
+      charUrls.push(urls[k]);
+    }
+    setCustomChar({ name: c.name, urls });
+  } else setCustomChar(null);
+  renderCharPicker();
+}
+
+function renderCharPicker() {
+  const host = $('#chars');
+  if (!host) return;
+  const cur = isCustomChar() ? store.get('settings', {}).char : 'tokkuri';
+  const card = (id, pic, name, sub, del) => `<div class="char-card">
+    <button type="button" class="outfit" data-char-set="${esc(id)}" aria-pressed="${id === cur}">
+      <span class="outfit-pic">${pic}</span><b>${esc(name)}</b><small>${sub}</small></button>
+    ${del ? `<button type="button" class="char-del" data-char-del="${esc(id)}" aria-label="${esc(name)}を削除">${icon('trash')}</button>` : ''}</div>`;
+  host.innerHTML = card('tokkuri', tokkuriSvg('normal'), 'とっくりちゃん', '内蔵のキャラ', false)
+    + charList.map((c) => {
+      const thumb = URL.createObjectURL(c.images.normal || Object.values(c.images)[0]);
+      charUrls.push(thumb);
+      const n = EXPRS.filter((e) => c.images[e]).length;
+      return card(c.id, `<img src="${thumb}" alt="">`, c.name, `表情 ${n}/6`, true);
+    }).join('');
+  // 着せ替え・形は内蔵のとっくりちゃんのときだけ
+  $$('.tokkuri-only').forEach((el) => el.classList.toggle('off', isCustomChar()));
+}
+
+/** sake-characters.json（漫画スタジオから書き出したもの）を読み込む */
+async function importChars(file) {
+  let data;
+  try {
+    if (file.size > 30 * 1024 * 1024) throw new Error('big');
+    data = JSON.parse(await file.text());
+  } catch {
+    toast('このファイルは読み込めません（sake-characters.json を選んでください）');
+    return;
+  }
+  if (data?.format !== 'sake-label-book-characters' || !Array.isArray(data.chars)) {
+    toast('キャラのファイルではないようです（sake-characters.json を選んでください）');
+    return;
+  }
+  let added = 0, lastId = null;
+  for (const c of data.chars.slice(0, 30)) {
+    const images = {};
+    for (const e of EXPRS) {
+      const url = c.images?.[e];
+      // 画像だけを受け付ける（data:image/png|webp|jpeg）
+      if (typeof url !== 'string' || !/^data:image\/(png|webp|jpeg);base64,/.test(url)) continue;
+      try {
+        images[e] = await (await fetch(url)).blob();
+      } catch {}
+    }
+    if (!images.normal) images.normal = Object.values(images)[0];
+    if (!images.normal) continue;
+    const id = `char_${String(c.id || c.name || added).replace(/[^\w\-]/g, '_').slice(0, 60)}`;
+    await db.chars.put({ id, name: String(c.name || 'キャラ').slice(0, 40), images, source: String(c.source || ''), createdAt: Date.now() + added });
+    added++;
+    lastId = id;
+  }
+  if (!added) {
+    toast('使える絵が入っていませんでした');
+    return;
+  }
+  const s = store.get('settings', {});
+  s.char = lastId;
+  store.set('settings', s);
+  await loadChars();
+  applySettings();
+  toast(`${added}人のキャラを読み込みました。看板キャラを切り替えました`);
+}
+$('#chars-import').onchange = (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) importChars(f);
+};
+$('#chars').addEventListener('click', async (e) => {
+  const del = e.target.closest('[data-char-del]');
+  if (!del) return;
+  e.stopPropagation();
+  const c = charList.find((x) => x.id === del.dataset.charDel);
+  if (!c || !(await ask(`「${c.name}」をこの端末から削除しますか？（もう一度読み込めば戻せます）`, '削除する'))) return;
+  await db.chars.del(c.id);
+  await loadChars();
+});
+
 function applySettings() {
   const s = store.get('settings', { fs: 'm', theme: 'auto' });
   const root = document.documentElement;
@@ -186,7 +293,14 @@ $('#settings').addEventListener('click', (e) => {
   const s = store.get('settings', { fs: 'm', theme: 'auto' });
   if (b.dataset.fs) s.fs = b.dataset.fs;
   else if (b.dataset.themeSet) s.theme = b.dataset.themeSet;
-  else if (b.dataset.shapeSet) {
+  else if (b.dataset.charSet) {
+    s.char = b.dataset.charSet === 'tokkuri' ? null : b.dataset.charSet;
+    store.set('settings', s);
+    applyChar();
+    applySettings();
+    buzz(8);
+    return;
+  } else if (b.dataset.shapeSet) {
     s.shape = b.dataset.shapeSet;
     buzz(8);
   } else if (b.dataset.outfitSet) {
@@ -213,7 +327,7 @@ function installHelp() {
 }
 
 const INTRO = [
-  { expr: 'wink', title: 'はじめまして', body: `${characterName}です。あなたが飲んだ日本酒を、ラベルの写真といっしょに残すお手伝いをするよ。` },
+  { expr: 'wink', title: 'はじめまして', get body() { return `${currentCharName()}です。あなたが飲んだ日本酒を、ラベルの写真といっしょに残すお手伝いをするよ。`; } },
   { expr: 'normal', title: '撮る', body: 'ラベルを撮るか、写真を選んでね。ラベルの四隅はわたしが自動で見つけるよ。' },
   { expr: 'happy', title: '記録する', body: '銘柄を選ぶと、酒蔵と産地を入れておくね。急ぐときは「さっと保存」で写真と評価だけでも大丈夫。' },
   { expr: 'cheers', title: '何度でも楽しむ', body: '同じお酒を飲み直したら記録を足してね。冷やと燗の違いや、飲み比べもできるよ。' },
@@ -2439,6 +2553,7 @@ document.addEventListener('click', (e) => {
   }
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  await loadChars();
   await reloadWishes();
   await reload();
   if (!(await db.isPersistent())) {
