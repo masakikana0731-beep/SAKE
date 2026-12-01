@@ -184,9 +184,9 @@ function applyChar() {
   const c = charList.find((x) => x.id === id);
   if (c) {
     const urls = {};
-    for (const [k, b] of Object.entries(c.images)) {
-      urls[k] = URL.createObjectURL(b);
-      charUrls.push(urls[k]);
+    for (const [k, v] of Object.entries(c.images)) {
+      urls[k] = (Array.isArray(v) ? v : [v]).map((b) => URL.createObjectURL(b)); // パラパラ用に複数枚のこともある
+      charUrls.push(...urls[k]);
     }
     setCustomChar({ name: c.name, urls });
   } else setCustomChar(null);
@@ -203,10 +203,12 @@ function renderCharPicker() {
     ${del ? `<button type="button" class="char-del" data-char-del="${esc(id)}" aria-label="${esc(name)}を削除">${icon('trash')}</button>` : ''}</div>`;
   host.innerHTML = card('tokkuri', tokkuriSvg('normal'), 'とっくりちゃん', '内蔵のキャラ', false)
     + charList.map((c) => {
-      const thumb = URL.createObjectURL(c.images.normal || Object.values(c.images)[0]);
+      const first = [c.images.normal || Object.values(c.images)[0]].flat()[0];
+      const thumb = URL.createObjectURL(first);
       charUrls.push(thumb);
       const n = EXPRS.filter((e) => c.images[e]).length;
-      return card(c.id, `<img src="${thumb}" alt="">`, c.name, `表情 ${n}/6`, true);
+      const frames = EXPRS.reduce((m, e) => Math.max(m, [c.images[e] || []].flat().length), 0);
+      return card(c.id, `<img src="${thumb}" alt="">`, c.name, `表情 ${n}/6${frames > 1 ? `・最大${frames}コマ` : ''}`, true);
     }).join('');
   // 着せ替え・形は内蔵のとっくりちゃんのときだけ
   $$('.tokkuri-only').forEach((el) => el.classList.toggle('off', isCustomChar()));
@@ -230,12 +232,16 @@ async function importChars(file) {
   for (const c of data.chars.slice(0, 30)) {
     const images = {};
     for (const e of EXPRS) {
-      const url = c.images?.[e];
-      // 画像だけを受け付ける（data:image/png|webp|jpeg）
-      if (typeof url !== 'string' || !/^data:image\/(png|webp|jpeg);base64,/.test(url)) continue;
-      try {
-        images[e] = await (await fetch(url)).blob();
-      } catch {}
+      // 1枚（文字列）でも、パラパラ漫画の複数枚（配列・最大12コマ）でもよい。画像（data:image/png|webp|jpeg）だけを受け付ける
+      const list = [c.images?.[e]].flat().slice(0, 12);
+      const blobs = [];
+      for (const url of list) {
+        if (typeof url !== 'string' || !/^data:image\/(png|webp|jpeg);base64,/.test(url)) continue;
+        try {
+          blobs.push(await (await fetch(url)).blob());
+        } catch {}
+      }
+      if (blobs.length) images[e] = blobs;
     }
     if (!images.normal) images.normal = Object.values(images)[0];
     if (!images.normal) continue;

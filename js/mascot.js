@@ -251,24 +251,80 @@ export function tokkuriSvg(expr = 'normal', season = currentSeason()?.key, outfi
   </svg>`;
 }
 
+// ---------------------------------------------------------------- パラパラ漫画
+// 1つの表情に複数枚の絵があれば、パラパラ漫画のように切り替える（滑らかでなくてよい）。
+// loop: 最後まで行ったら hold ミリ秒止まって最初から ／ once: 1回動いて最後の絵で止まる
+export const FLIP = {
+  normal: { fps: 5, mode: 'loop', hold: 2200 },
+  happy: { fps: 6, mode: 'loop', hold: 900 },
+  wink: { fps: 6, mode: 'once' },
+  surprised: { fps: 8, mode: 'once' },
+  sleepy: { fps: 3, mode: 'loop', hold: 1500 },
+  cheers: { fps: 6, mode: 'once' },
+};
+const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const asList = (v) => (Array.isArray(v) ? v.filter(Boolean) : v ? [v] : []);
+
+function flipHtml(frames, expr, cls, alt) {
+  const once = FLIP[expr]?.mode === 'once';
+  if (frames.length < 2 || reducedMotion()) {
+    // 1枚だけ・動きを減らす設定のときは止め絵（「1回だけ」の場面は決めポーズの最後の絵）
+    return `<span class="mascot custom ${cls}"><img src="${frames[once ? frames.length - 1 : 0]}" alt="${alt}"></span>`;
+  }
+  const f = frames;
+  const cfg = FLIP[expr] || FLIP.normal;
+  f.forEach(preload);
+  return `<span class="mascot custom flip ${cls}" data-frames="${encodeURIComponent(JSON.stringify(f))}" data-fps="${cfg.fps}" data-mode="${cfg.mode}" data-hold="${cfg.hold || 0}"><img src="${f[0]}" alt="${alt}"></span>`;
+}
+
+const cache = new Map();
+function preload(url) {
+  if (cache.has(url) || typeof Image === 'undefined') return;
+  const im = new Image();
+  im.src = url;
+  cache.set(url, im);
+}
+
+// 画面にあるパラパラ漫画を、1つのタイマーでまとめて動かす
+let ticker = 0;
+function tick() {
+  const now = performance.now();
+  if (document.hidden) return;
+  document.querySelectorAll('.mascot.flip').forEach((el) => {
+    if (!el.getClientRects().length) return; // 見えていない画面のものは動かさない
+    const st = (el._flip ??= { i: 0, next: now + 1000 / el.dataset.fps, frames: JSON.parse(decodeURIComponent(el.dataset.frames)) });
+    if (now < st.next) return;
+    const last = st.frames.length - 1;
+    if (st.i >= last) {
+      if (el.dataset.mode === 'once') return; // 最後の絵で止まる
+      st.i = 0;
+    } else st.i++;
+    el.firstElementChild.src = st.frames[st.i];
+    st.next = now + 1000 / el.dataset.fps + (st.i === last ? Number(el.dataset.hold) : 0);
+  });
+}
+if (typeof document !== 'undefined' && !ticker) ticker = setInterval(tick, 40);
+
 /** 看板キャラの HTML。expr: normal | happy | wink | surprised | sleepy | cheers */
-let custom = null; // { name, urls: { normal, happy, … } }
+let custom = null; // { name, urls: { normal: [url…], happy: [url…], … } }
 /** 読み込んだキャラに切り替える（null で内蔵のとっくりちゃん／character.js の設定） */
 export function setCustomChar(c) {
   custom = c;
 }
 export const isCustomChar = () => !!custom;
 /** その表情の画像の URL（読み込んだキャラのときだけ。なければ normal） */
-export const customImage = (expr = 'normal') => custom && (custom.urls[expr] || custom.urls.normal);
+export const customFrames = (expr = 'normal') => (custom ? asList(custom.urls[expr]).length ? asList(custom.urls[expr]) : asList(custom.urls.normal) : []);
+/** 静止画として使う1枚（乾杯などの「1回だけ」の場面は最後の絵＝決めポーズ） */
+export const customImage = (expr = 'normal') => {
+  const f = customFrames(expr);
+  return f.length ? f[FLIP[expr]?.mode === 'once' ? f.length - 1 : 0] : null;
+};
 
 export function mascot(expr = 'normal', cls = '') {
-  if (custom) {
-    return `<span class="mascot custom ${cls}"><img src="${customImage(expr)}" alt="${custom.name.replace(/[<>&"]/g, '')}"></span>`;
-  }
-  const img = character.images?.[expr] || character.images?.normal;
-  if (img) {
-    return `<span class="mascot ${cls}"><img src="assets/characters/${encodeURI(img)}" alt="${character.name}"></span>`;
-  }
+  if (custom) return flipHtml(customFrames(expr), expr, cls, custom.name.replace(/[<>&"]/g, ''));
+  // character.js に書いた画像（1枚でも、パラパラ用に複数枚の配列でもよい）
+  const files = asList(character.images?.[expr]).length ? asList(character.images[expr]) : asList(character.images?.normal);
+  if (files.length) return flipHtml(files.map((f) => `assets/characters/${encodeURI(f)}`), expr, cls, character.name);
   return `<span class="mascot ${cls}">${tokkuriSvg(expr)}</span>`;
 }
 

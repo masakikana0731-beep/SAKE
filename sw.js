@@ -1,5 +1,5 @@
 // アプリ本体をキャッシュしてオフラインでも起動できるようにする
-const CACHE = 'sake-label-book-v16';
+const CACHE = 'sake-label-book-v17';
 const FONT_CACHE = 'sake-fonts-v1';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest',
