@@ -410,6 +410,13 @@ function go(view, push = true) {
   if (view === 'compare' && state.compareSel.size < 2) view = 'list';
 
   for (const v of VIEWS) $('#view-' + v).hidden = v !== view;
+  // 見た目用の目印（画面ごとの調整は ui.css。仕組みには使わない）
+  document.body.dataset.view = view;
+  document.body.dataset.mode = view === 'form' ? state.form?.mode || '' : '';
+  // 撮影から続けて記録するときだけ、上に「撮る → 四隅 → 色 → 記録」を出す
+  const fm = state.form?.mode;
+  document.body.dataset.steps = view === 'form' && ((fm === 'new' && !state.promoteWish) || (fm === 'wish' && state.draft?.blob)) ? 'on' : '';
+  document.body.dataset.capture = state.captureFor === 'wish' ? 'wish' : 'record';
   const isWishForm = view === 'form' && state.form.mode.startsWith('wish');
   const creating = ['capture', 'crop', 'adjust'].includes(view) || (view === 'form' && state.form.mode === 'new');
   const tab = ['stats', 'settings', 'wish'].includes(view) ? view
