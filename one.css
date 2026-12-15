@@ -1,0 +1,110 @@
+/* ==========================================================================
+   片手モード（設定 → 画面モード →「片手でさっと」）
+   html[data-ui="one"] のときだけ効く。UI 2.0（ui.css）の上に重ねる。
+   ・よく押すボタンを画面の下半分に集める
+   ・記録は「評価 → 飲み方 → これで保存」だけ。細かいことは「くわしく書く」で開く
+   ========================================================================== */
+
+/* 片手モード専用の部品は、普段は出さない */
+html:not([data-ui="one"]) .one-only { display: none !important; }
+
+html[data-ui="one"] { --tabbar: 132px; }
+
+/* ---------------------------------------------------------------- タブバー：上に大きな撮影ボタン、下に4つ */
+html[data-ui="one"] .tabbar {
+  height: auto; padding: 8px; gap: 4px;
+  grid-template-columns: repeat(4, 1fr); grid-template-rows: 56px 50px;
+  border-radius: 26px;
+}
+html[data-ui="one"] .tab { margin: 0; }
+html[data-ui="one"] .tab.capture {
+  grid-column: 1 / -1; grid-row: 1;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  border-radius: 18px;
+  background: linear-gradient(color-mix(in srgb, var(--accent) 86%, #fff), var(--accent));
+  color: var(--accent-ink);
+  box-shadow: 0 10px 22px -10px color-mix(in srgb, var(--accent) 80%, transparent);
+}
+html[data-ui="one"] .tab.capture .shutter-tab {
+  width: auto; height: auto; margin: 0; background: none; box-shadow: none; color: inherit;
+}
+html[data-ui="one"] .tab.capture.active .shutter-tab { transform: none; }
+html[data-ui="one"] .tab.capture > span:last-child { font-size: 0; letter-spacing: 0; }
+html[data-ui="one"] .tab.capture > span:last-child::after {
+  content: "ラベルを撮って記録"; font-size: 16px; font-weight: 700; letter-spacing: .06em;
+}
+html[data-ui="one"] .tab.capture:active { transform: scale(.98); }
+html[data-ui="one"] .tab:not(.capture) { flex-direction: row; gap: 6px; }
+html[data-ui="one"] .tab span { font-size: 11px; }
+html[data-ui="one"] .tab-badge { top: 2px; }
+
+/* 下に浮かぶ帯（比べる・トースト）はタブバーの上に */
+html[data-ui="one"] .compare-bar,
+html[data-ui="one"] .toast { bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 8px); }
+
+/* ---------------------------------------------------------------- コレクション：今夜の一本 */
+.tonight {
+  display: grid; gap: 2px; width: 100%; margin: 0 0 14px; padding: 16px 18px; text-align: left;
+  font: inherit; color: var(--text); cursor: pointer;
+  border: 1px solid var(--card-line); border-radius: var(--r-xl);
+  background:
+    radial-gradient(120% 120% at 100% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%),
+    var(--card);
+  box-shadow: var(--shadow-1);
+}
+.tonight small { color: var(--muted); font-size: 12px; }
+.tonight b { font-family: var(--serif, "Zen Old Mincho", serif); font-size: 22px; line-height: 1.3; letter-spacing: .04em; }
+.tonight:active { transform: scale(.99); }
+
+/* ---------------------------------------------------------------- 四隅：おまかせで一気に記録へ */
+html[data-ui="one"] #view-crop .row #crop-express { flex: 1 1 100%; order: -1; margin-left: 0; min-height: 54px; font-size: 16px; }
+html[data-ui="one"] #view-crop .row #crop-next { flex: 1 1 auto; min-height: 44px; font-size: 14px; }
+
+/* ---------------------------------------------------------------- 記録：短い記録（data-brief） */
+html[data-ui="one"] body[data-brief="on"] #bottle-fields .assist,
+html[data-ui="one"] body[data-brief="on"] #bottle-fields label:has(#f-brewery),
+html[data-ui="one"] body[data-brief="on"] #bottle-fields .fcard ~ .fcard,
+html[data-ui="one"] body[data-brief="on"] #amakara-fields,
+html[data-ui="one"] body[data-brief="on"] #bottle-fields > fieldset,
+html[data-ui="one"] body[data-brief="on"] #f-fav-wrap,
+html[data-ui="one"] body[data-brief="on"] #tasting-head,
+html[data-ui="one"] body[data-brief="on"] #tasting-fields > .fcard,
+html[data-ui="one"] body[data-brief="on"] #tasting-fields > fieldset:has(#taste),
+html[data-ui="one"] body[data-brief="on"] #form-quick,
+html[data-ui="one"] body[data-brief="on"] #form button[type="submit"] { display: none !important; }
+
+/* くわしく書くときは、片手用のボタンをしまう */
+html[data-ui="one"] body:not([data-brief="on"]) #form-one,
+html[data-ui="one"] body:not([data-brief="on"]) #form-more,
+html[data-ui="one"] body:not([data-brief="on"]) .one-hint { display: none !important; }
+
+html[data-ui="one"] body[data-brief="on"] .fhero .form-img { max-height: 26dvh; object-fit: contain; }
+html[data-ui="one"] body[data-brief="on"] #tasting-fields fieldset legend {
+  float: none; display: block; width: 100%; margin: 6px 0 10px; text-align: center;
+  font-size: 19px; font-weight: 900; letter-spacing: .04em;
+}
+html[data-ui="one"] body[data-brief="on"] #tasting-fields fieldset legend::before { display: none; }
+html[data-ui="one"] body[data-brief="on"] .rating { justify-content: center; gap: 12px; max-width: none; }
+html[data-ui="one"] body[data-brief="on"] .rating button { max-width: 60px; font-size: 18px; }
+html[data-ui="one"] body[data-brief="on"] #temps { justify-content: center; }
+html[data-ui="one"] body[data-brief="on"] #temps label,
+html[data-ui="one"] body[data-brief="on"] #temps .chip { min-height: 44px; padding-inline: 16px; font-size: 14px; }
+.one-hint { text-align: center; margin: 4px 0 0; }
+
+html[data-ui="one"] body[data-brief="on"] .row.sticky { flex-wrap: wrap; }
+html[data-ui="one"] body[data-brief="on"] .row.sticky #form-one { flex: 1 1 100%; order: -1; min-height: 56px; font-size: 17px; }
+html[data-ui="one"] body[data-brief="on"] .row.sticky .btn:not(.primary) { flex: 1 1 0; min-height: 44px; }
+
+/* ---------------------------------------------------------------- 詳細：「飲み直し」を親指の位置に */
+html[data-ui="one"] #detail .actions:not(.quiet) {
+  position: fixed; z-index: 5;
+  left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
+  bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 8px);
+  max-width: 556px; margin: 0 auto; padding: 8px; gap: 8px;
+  border: 1px solid var(--card-line); border-radius: var(--r-xl);
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-2);
+}
+html[data-ui="one"] #detail .actions:not(.quiet) .primary { min-height: 52px; font-size: 16px; }
+html[data-ui="one"] body[data-view="detail"] { padding-bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 96px); }

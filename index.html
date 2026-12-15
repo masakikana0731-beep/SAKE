@@ -16,6 +16,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=Zen+Old+Mincho:wght@700;900&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="one.css">
 </head>
 <body>
   <header class="appbar">
@@ -39,9 +41,10 @@
           <button id="banner-backup" class="btn primary"><i data-icon="send"></i>バックアップする</button>
         </div>
       </div>
+      <button type="button" id="tonight" class="tonight one-only" hidden></button>
       <div class="toolbar">
         <div id="viewmode" class="viewmode" role="group" aria-label="表示の切り替え"></div>
-        <input id="q" type="search" placeholder="銘柄・酒蔵・メモ・タグで検索">
+        <div class="search"><i data-icon="search"></i><input id="q" type="search" placeholder="銘柄・酒蔵・メモ・タグで探す" aria-label="記録を探す"></div>
         <div class="toolbar-row">
           <button type="button" id="filter-open" class="chip filter-open"><i data-icon="filter"></i>絞り込み<b id="filter-count" class="count-badge" hidden></b></button>
           <div class="sortbox">
@@ -67,6 +70,7 @@
 
     <!-- カメラ -->
     <section id="view-capture" class="view" hidden>
+      <ol class="flow-steps" aria-label="記録までの流れ"><li class="now" aria-current="step">撮る</li><li class="">四隅</li><li class="">色</li><li class=""><span class="for-rec">記録</span><span class="for-wish">追加</span></li></ol>
       <div class="camera">
         <video id="video" playsinline muted autoplay></video>
         <div class="guide"><span>ラベルを枠に合わせて</span></div>
@@ -83,6 +87,7 @@
 
     <!-- 補正① 四隅 -->
     <section id="view-crop" class="view" hidden>
+      <ol class="flow-steps" aria-label="記録までの流れ"><li class="done">撮る</li><li class="now" aria-current="step">四隅</li><li class="">色</li><li class=""><span class="for-rec">記録</span><span class="for-wish">追加</span></li></ol>
       <h2 class="step"><span class="step-no">壱</span>ラベルの四隅を合わせる</h2>
       <p id="crop-hint" class="hint">丸い点をドラッグして、ラベルの角に合わせてください（台形補正されます）</p>
       <div class="stage-wrap">
@@ -96,11 +101,13 @@
         <button id="crop-auto" class="btn"><i data-icon="wand"></i>自動で合わせる</button>
         <button id="crop-full" class="btn"><i data-icon="expand"></i>画像全体</button>
         <button id="crop-next" class="btn primary">補正へ<i data-icon="arrow-right"></i></button>
+        <button id="crop-express" class="btn primary one-only"><i data-icon="bolt"></i>おまかせで記録へ</button>
       </div>
     </section>
 
     <!-- 補正② 色 -->
     <section id="view-adjust" class="view" hidden>
+      <ol class="flow-steps" aria-label="記録までの流れ"><li class="done">撮る</li><li class="done">四隅</li><li class="now" aria-current="step">色</li><li class=""><span class="for-rec">記録</span><span class="for-wish">追加</span></li></ol>
       <h2 class="step"><span class="step-no">弐</span>色と明るさを整える</h2>
       <div class="stage-wrap"><canvas id="adj-canvas" class="adj-canvas"></canvas></div>
       <div class="panel">
@@ -120,15 +127,21 @@
 
     <!-- 記録フォーム（新規／お酒の情報の編集／飲んだ記録の追加・編集を切り替える） -->
     <section id="view-form" class="view" hidden>
+      <ol class="flow-steps" aria-label="記録までの流れ"><li class="done">撮る</li><li class="done">四隅</li><li class="done">色</li><li class="now" aria-current="step"><span class="for-rec">記録</span><span class="for-wish">追加</span></li></ol>
       <h2 id="form-title" class="step">記録する</h2>
       <form id="form" autocomplete="off">
         <div id="bottle-fields" class="fields">
+          <div class="fhero">
           <img id="form-img" class="form-img" alt="ラベル画像">
           <div class="ocr">
             <button type="button" id="ocr-btn" class="btn"><i data-icon="search"></i>ラベルの文字を読み取る<small class="beta">β</small></button>
             <p id="ocr-status" class="muted small"></p>
             <div id="ocr-out" class="chips"></div>
           </div>
+          </div>
+
+          <section class="fcard">
+          <h3 class="fcard-h">銘柄と酒蔵</h3>
 
           <label>銘柄<input id="f-name" list="brand-list" placeholder="例：獺祭（候補から選ぶと自動入力）"></label>
           <datalist id="brand-list"></datalist>
@@ -141,6 +154,10 @@
             <div id="wiki-out"></div>
           </div>
           <label>酒蔵<input id="f-brewery" placeholder="例：旭酒造"></label>
+          </section>
+
+          <section class="fcard">
+          <h3 class="fcard-h">ラベルの情報 <small>分かるところだけでOK</small></h3>
           <div class="grid2">
             <label>種類<input id="f-type" list="type-list" placeholder="例：純米大吟醸"></label>
             <label>産地<select id="f-pref"></select></label>
@@ -153,6 +170,7 @@
             <label>度数 %<input id="f-abv" type="number" inputmode="decimal" step="0.1" min="0" max="100"></label>
             <label>価格 円<input id="f-price" type="number" inputmode="numeric" min="0"></label>
           </div>
+          </section>
           <fieldset id="amakara-fields">
             <legend>日本酒度・酸度（裏ラベルに書いてあれば）</legend>
             <label class="slider sv">日本酒度<input type="range" id="f-smv" min="-15" max="15" step="0.5" value="0"><output id="o-smv">未入力</output></label>
@@ -168,16 +186,22 @@
         </div>
 
         <div id="wish-fields" class="fields" hidden>
+          <section class="fcard">
+          <h3 class="fcard-h">見かけたときのメモ</h3>
           <label>見かけた場所・お店<input id="f-wish-shop" placeholder="例：○○酒店、旅行先の道の駅"></label>
           <label>メモ<textarea id="f-wish-note" rows="2" placeholder="気になった理由、聞いた評判など"></textarea></label>
+          </section>
         </div>
 
         <div id="tasting-fields" class="fields">
           <h3 id="tasting-head" class="sub-head">飲んだ記録</h3>
+          <section class="fcard">
+          <h3 class="fcard-h">いつ・どこで</h3>
           <div class="grid2">
             <label>飲んだ日<input id="f-date" type="date"></label>
             <label>場所・お店<input id="f-place" placeholder="例：自宅 / ○○酒場"></label>
           </div>
+          </section>
           <fieldset>
             <legend>評価</legend>
             <div id="rating" class="rating"></div>
@@ -191,12 +215,18 @@
             <label class="check small"><input type="checkbox" id="f-taste-on" checked> 味わいを記録する</label>
             <div id="taste" class="taste"></div>
           </fieldset>
+          <section class="fcard">
+          <h3 class="fcard-h">料理とメモ</h3>
           <label>合わせた料理<input id="f-pairing" placeholder="例：刺身、おでん"></label>
           <label>メモ・感想<textarea id="f-notes" rows="3" placeholder="香り、余韻、誰と飲んだか…"></textarea></label>
+          </section>
         </div>
 
+        <p class="one-hint one-only muted small">細かいことは「くわしく書く」か、あとから書き足せます</p>
         <div class="row sticky">
           <button type="button" id="form-cancel" class="btn"><i data-icon="arrow-left"></i>戻る</button>
+          <button type="button" id="form-more" class="btn one-only"><i data-icon="edit"></i>くわしく書く</button>
+          <button type="button" id="form-one" class="btn primary one-only">これで保存</button>
           <button type="button" id="form-quick" class="btn"><i data-icon="bolt"></i>さっと保存</button>
           <button type="submit" class="btn primary">保存</button>
         </div>
@@ -229,6 +259,13 @@
           <div class="seg" role="group" aria-label="文字の大きさ">
             <button type="button" data-fs="m">標準</button><button type="button" data-fs="l">大</button><button type="button" data-fs="xl">特大</button>
           </div>
+        </div>
+        <div class="setting setting-col">
+          <span>画面モード</span>
+          <div class="seg" role="group" aria-label="画面モード">
+            <button type="button" data-ui-set="std">ふつう</button><button type="button" data-ui-set="one">片手でさっと</button>
+          </div>
+          <p class="muted small">「片手でさっと」は、押すボタンを画面の下に集めて、評価と飲み方だけで記録できる形です。いつでも戻せます。</p>
         </div>
         <div class="setting">
           <span>画面の明るさ</span>
