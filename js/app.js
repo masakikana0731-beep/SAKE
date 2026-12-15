@@ -280,6 +280,9 @@ function applySettings() {
   const s = store.get('settings', { fs: 'm', theme: 'auto' });
   const root = document.documentElement;
   root.dataset.fs = s.fs;
+  // 画面モード：ふつう（UI 2.0）｜片手でさっと（one.css）
+  if (s.ui === 'one') root.dataset.ui = 'one';
+  else delete root.dataset.ui;
   if (s.theme === 'auto') delete root.dataset.theme;
   else root.dataset.theme = s.theme;
   const light = s.theme === 'light' || (s.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -288,6 +291,7 @@ function applySettings() {
   if (themeMeta) themeMeta.content = light ? '#f1f0ec' : '#0e0e0d';
   $$('#settings [data-fs]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.fs === s.fs)));
   $$('#settings [data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === s.theme)));
+  $$('#settings [data-ui-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.uiSet === (s.ui === 'one' ? 'one' : 'std'))));
   applyOutfit();
   const pal = applyPalette(s.palette);
   $('#palettes').innerHTML = PALETTES.map((x) => `<button type="button" class="palette" data-palette-set="${x.id}" aria-pressed="${x.id === pal}">
@@ -299,7 +303,10 @@ $('#settings').addEventListener('click', (e) => {
   const s = store.get('settings', { fs: 'm', theme: 'auto' });
   if (b.dataset.fs) s.fs = b.dataset.fs;
   else if (b.dataset.themeSet) s.theme = b.dataset.themeSet;
-  else if (b.dataset.charSet) {
+  else if (b.dataset.uiSet) {
+    s.ui = b.dataset.uiSet === 'one' ? 'one' : null;
+    buzz(8);
+  } else if (b.dataset.charSet) {
     s.char = b.dataset.charSet === 'tokkuri' ? null : b.dataset.charSet;
     store.set('settings', s);
     applyChar();
@@ -600,6 +607,21 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('#filter-sheet').hidden) closeFilter();
 });
 
+// 片手モードのとき、コレクションの上に「今夜の一本」（気になるリストのいちばん新しい1本）を出す
+function isOneHand() {
+  return document.documentElement.dataset.ui === 'one';
+}
+function renderTonight() {
+  const el = $('#tonight');
+  if (!el) return;
+  const w = isOneHand() ? [...state.wishes].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] : null;
+  el.hidden = !w;
+  if (!w) return;
+  const sub = [w.brewery, w.pref, w.shop].filter(Boolean).join(' ・ ');
+  el.innerHTML = `<small>今夜の一本（気になるリストから）</small><b>${esc(displayName(w))}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`;
+}
+$('#tonight').onclick = () => go('wish');
+
 function renderList() {
   let list = filtered();
   renderActiveFilters();
@@ -613,6 +635,7 @@ function renderList() {
   syncSortUI();
 
   renderCollection(list);
+  renderTonight();
 
   const empty = $('#empty');
   empty.hidden = list.length > 0;
@@ -1044,6 +1067,11 @@ $('#crop-auto').onclick = () => {
   d.autoFound = true;
   renderCrop();
 };
+// 片手モード：四隅（自動）と色（自動補正）をそのまま使って、記録まで一気に進む
+$('#crop-express').onclick = async () => {
+  await $('#crop-next').onclick();
+  if (state.draft?.warped && document.body.dataset.view === 'adjust') await $('#adj-next').onclick();
+};
 $('#crop-full').onclick = () => {
   const d = state.draft;
   d.quad = defaultQuad(d.src.width, d.src.height, 0);
@@ -1208,6 +1236,9 @@ function openForm(mode, bottleId = null, tastingId = null) {
   $('#wish-fields').hidden = !isWish;
   $('#f-fav-wrap').hidden = isWish;
   $('#form-quick').hidden = mode !== 'new';
+  // 片手モードでは、新しい記録と飲み直しを「評価・飲み方・保存」だけの短い形で開く
+  const brief = isOneHand() && (mode === 'new' || (mode === 'tasting' && !tastingId));
+  document.body.dataset.brief = brief ? 'on' : '';
   $('#tasting-head').hidden = mode === 'tasting';
   $('#form-title').textContent = {
     new: promoted ? '飲んだ記録にする' : '記録する',
@@ -1260,6 +1291,8 @@ function openForm(mode, bottleId = null, tastingId = null) {
       i.value = base?.taste?.[i.dataset.key] ?? 3;
       i.nextElementSibling.textContent = i.value;
     });
+    // 短い形では味わいは入れない（「くわしく書く」を押すと戻る）
+    if (brief) $('#f-taste-on').checked = false;
     syncTasteOn();
   }
   state.lastField = $('#f-name');
@@ -1408,7 +1441,7 @@ async function saveForm(quick) {
   }
   await reload();
   const gained = earnedBadges(state.records).filter((b) => !before.includes(b));
-  const done = { new: quick ? 'さっと保存しました。詳細は後から入力できます' : '記録しました', bottle: '更新しました', tasting: tastingId ? '更新しました' : '飲み直しを記録しました' }[mode];
+  const done = { new: quick && rec.quick ? 'さっと保存しました。詳細は後から入力できます' : '記録しました', bottle: '更新しました', tasting: tastingId ? '更新しました' : '飲み直しを記録しました' }[mode];
   buzz(gained.length ? [20, 60, 30] : 15);
   if (mode === 'new' || (mode === 'tasting' && !tastingId)) stampFx(mode === 'new' ? '記録' : '再会');
   const lvNow = levelOf(state.records.length);
@@ -1430,6 +1463,14 @@ $('#form').onsubmit = (e) => {
   saveForm(false);
 };
 $('#form-quick').onclick = () => saveForm(true);
+// 片手モード：短い形のまま保存（新しい記録は銘柄なしでも保存でき、詳細はあとから）
+$('#form-one').onclick = () => saveForm(state.form.mode === 'new');
+$('#form-more').onclick = () => {
+  document.body.dataset.brief = '';
+  $('#f-taste-on').checked = true;
+  syncTasteOn();
+  buzz(8);
+};
 $('#form-cancel').onclick = () => history.back();
 
 // ---------------------------------------------------------------- OCR（任意・ネット接続時のみ）

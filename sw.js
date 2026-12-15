@@ -1,8 +1,8 @@
 // アプリ本体をキャッシュしてオフラインでも起動できるようにする
-const CACHE = 'sake-label-book-v18';
+const CACHE = 'sake-label-book-v19';
 const FONT_CACHE = 'sake-fonts-v1';
 const ASSETS = [
-  './', './index.html', './styles.css', './ui.css', './manifest.webmanifest',
+  './', './index.html', './styles.css', './ui.css', './one.css', './manifest.webmanifest',
   './js/app.js', './js/db.js', './js/camera.js', './js/correct.js', './js/data.js', './js/lookup.js', './js/profile.js', './js/profiles/sake.js', './js/profiles/sake-brands.js',
   './js/model.js', './js/detect.js', './js/card.js', './js/icons.js', './js/mascot.js', './js/character.js', './js/demo.js', './js/views.js', './js/filters.js',
   './js/labelart.js', './js/pairing.js', './js/season.js', './js/amakara.js', './js/poster.js', './js/fx.js', './js/gestures.js', './js/themes.js',

@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=Zen+Old+Mincho:wght@700;900&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="one.css">
 </head>
 <body>
   <header class="appbar">
@@ -39,6 +40,7 @@
           <button id="banner-backup" class="btn primary"><i data-icon="send"></i>バックアップする</button>
         </div>
       </div>
+      <button type="button" id="tonight" class="tonight one-only" hidden></button>
       <div class="toolbar">
         <div id="viewmode" class="viewmode" role="group" aria-label="表示の切り替え"></div>
         <div class="search"><i data-icon="search"></i><input id="q" type="search" placeholder="銘柄・酒蔵・メモ・タグで探す" aria-label="記録を探す"></div>
@@ -98,6 +100,7 @@
         <button id="crop-auto" class="btn"><i data-icon="wand"></i>自動で合わせる</button>
         <button id="crop-full" class="btn"><i data-icon="expand"></i>画像全体</button>
         <button id="crop-next" class="btn primary">補正へ<i data-icon="arrow-right"></i></button>
+        <button id="crop-express" class="btn primary one-only"><i data-icon="bolt"></i>おまかせで記録へ</button>
       </div>
     </section>
 
@@ -218,8 +221,11 @@
           </section>
         </div>
 
+        <p class="one-hint one-only muted small">細かいことは「くわしく書く」か、あとから書き足せます</p>
         <div class="row sticky">
           <button type="button" id="form-cancel" class="btn"><i data-icon="arrow-left"></i>戻る</button>
+          <button type="button" id="form-more" class="btn one-only"><i data-icon="edit"></i>くわしく書く</button>
+          <button type="button" id="form-one" class="btn primary one-only">これで保存</button>
           <button type="button" id="form-quick" class="btn"><i data-icon="bolt"></i>さっと保存</button>
           <button type="submit" class="btn primary">保存</button>
         </div>
@@ -252,6 +258,13 @@
           <div class="seg" role="group" aria-label="文字の大きさ">
             <button type="button" data-fs="m">標準</button><button type="button" data-fs="l">大</button><button type="button" data-fs="xl">特大</button>
           </div>
+        </div>
+        <div class="setting setting-col">
+          <span>画面モード</span>
+          <div class="seg" role="group" aria-label="画面モード">
+            <button type="button" data-ui-set="std">ふつう</button><button type="button" data-ui-set="one">片手でさっと</button>
+          </div>
+          <p class="muted small">「片手でさっと」は、押すボタンを画面の下に集めて、評価と飲み方だけで記録できる形です。いつでも戻せます。</p>
         </div>
         <div class="setting">
           <span>画面の明るさ</span>
